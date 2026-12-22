@@ -22,7 +22,7 @@ This repository has a narrower, proof-oriented role: it supplies exact-rational 
 
 ## Canonical publication
 
-The canonical repository, the rule for which Release is currently canonical, the preserved `v1.0.0` snapshot, the asset names and the checksum interpretation are recorded in `PUBLICATION_STATUS.md`. A release carries two canonical distribution assets — the deterministic ZIP and its `.sha256` companion — plus a publication-attestation asset that records the measured release facts. Asset digests are resolved against the GitHub Release and that attestation asset, not against files in this tree; release titles and notes are description, not authority.
+The canonical repository, the rule for which Release is currently canonical, the preserved `v1.0.0` snapshot, the asset names and the checksum interpretation are recorded in `PUBLICATION_STATUS.md`. A release carries two canonical distribution assets — the deterministic ZIP and its `.sha256` companion. Asset digests are resolved against the GitHub Release, not against files in this tree; release titles and notes are description, not authority.
 
 This repository contains reproducible **lower-bound certificates for fixed point configurations** in the unit square. For a configuration $X=\{x_1,\ldots,x_n\}\subset[0,1]^2$,
 

@@ -32,7 +32,6 @@ from support import (  # noqa: E402
     write_fake_certifier,
 )
 
-import build_publication_attestation as attestation  # noqa: E402
 import build_release_assets as builder  # noqa: E402
 import check_frozen_corpus as frozen  # noqa: E402
 from certificate_lib import (  # noqa: E402
@@ -496,23 +495,14 @@ class ProofCountersDescribeOneTree(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
-# No local path reaches the public attestation
+# No local path reaches the build record
 # --------------------------------------------------------------------------
 
-class AttestationPathScanReadsEveryDepth(unittest.TestCase):
-    """The attestation's scan read only top-level values, for three spellings.
-
-    The build record is embedded in the attestation, so a path nested in it was
-    published. A path written ``C:\\Users`` passed too: the pattern only matched
-    a doubled backslash.
-    """
+class BuildRecordPathScanReadsEveryDepth(unittest.TestCase):
+    """A path is found at any depth and in every spelling listed here."""
 
     def scan(self, document: dict) -> bool:
-        try:
-            attestation.check_no_secrets_or_placeholders(document)
-        except attestation.Refused:
-            return True
-        return False
+        return bool(builder.find_absolute_paths(document))
 
     def test_paths_at_any_depth_and_in_any_spelling_are_refused(self) -> None:
         for document in ({"record": {"ran": {"x": {"stdout_tail": ["/home/someone/repository"]}}}},
@@ -530,36 +520,23 @@ class AttestationPathScanReadsEveryDepth(unittest.TestCase):
                     "ref": "refs/tags/v1.0.2"}
         self.assertFalse(self.scan(document))
 
-    def test_builder_and_attestation_share_one_pattern(self) -> None:
-        self.assertEqual(attestation.LOCAL_PATH.pattern, builder.LOCAL_PATH.pattern)
-
 
 # --------------------------------------------------------------------------
-# The attestation's mathematical delta is measured against v1.0.1
+# The recorded changes from v1.0.1 are measured against v1.0.1
 # --------------------------------------------------------------------------
-
-def mathematical_delta_literal() -> dict:
-    tree = ast.parse((REPO_ROOT / "scripts" / "build_publication_attestation.py").read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Dict):
-            for key, value in zip(node.keys, node.values):
-                if isinstance(key, ast.Constant) and key.value == "mathematical_delta_from_v1_0_1":
-                    return ast.literal_eval(value)
-    raise AssertionError("mathematical_delta_from_v1_0_1 not found")
-
 
 @unittest.skipUnless(git_available() and frozen.git_repository(REPO_ROOT),
                      "needs the Git objects of v1.0.1")
 class MathematicalDeltaIsMeasured(unittest.TestCase):
-    """``render()`` writes this block as literals; nothing used to check them.
+    """``changes_from_v1.0.1`` in PUBLICATION_AUDIT.json is written by hand.
 
-    Every value is recomputed here from the v1.0.1 commit object, so the
-    attestation cannot state a delta the repository does not have.
+    Every value is recomputed here from the v1.0.1 commit object, so the file
+    cannot state a change the repository does not have.
     """
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.delta = mathematical_delta_literal()
+        cls.delta = load_json(REPO_ROOT / "PUBLICATION_AUDIT.json")["changes_from_v1.0.1"]
         old = frozen._git(REPO_ROOT, "show", f"{frozen.BASE_COMMIT}:data/certified-results.csv")
         cls.old = list(csv.DictReader(io.StringIO(old)))
         with (REPO_ROOT / "data" / "certified-results.csv").open(encoding="utf-8", newline="") as handle:
@@ -574,7 +551,7 @@ class MathematicalDeltaIsMeasured(unittest.TestCase):
             "fixed_configurations_changed", "certified_lower_bounds_changed",
             "certifier_sources_changed", "witness_points_changed",
             "historical_replay_evidence_changed", "upper_witness_decimal_corrections",
-            "interval_width_corrections", "provenance_text_corrections"]))
+            "interval_width_corrections", "provenance_text_corrections", "derivation"]))
 
     def test_correction_counts(self) -> None:
         self.assertEqual(self.changed("rigorous_upper_witness"), self.delta["upper_witness_decimal_corrections"])
@@ -653,12 +630,12 @@ class FrozenCertifierFactsMatchTheDocumentation(unittest.TestCase):
                 facts = extract_certifier_facts(REPO_ROOT / certifier_relpath(n, method))
                 exact = exact_potential(facts.lights, facts.witness)
                 printed = certifier_decimal_string(exact, facts.decimal_precision)
-                if attestation_fraction(printed) < exact:
+                if printed_fraction(printed) < exact:
                     below += 1
         self.assertEqual(below, 39)
 
 
-def attestation_fraction(decimal_text: str):
+def printed_fraction(decimal_text: str):
     from fractions import Fraction
     return Fraction(decimal_text)
 
