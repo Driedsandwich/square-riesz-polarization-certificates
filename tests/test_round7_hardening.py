@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -551,20 +552,28 @@ class AttestationPathScanReadsEveryDepth(unittest.TestCase):
                     "argv": ["git", "-c", "core.attributesFile=/dev/null", "--output=<OUTPUT_ZIP>"],
                     "tail": ["certified_rows=44 certifier_dirs=44 replay=88/88 issues=0"],
                     "ratio": "88 / 88 and a/b",
-                    "non_ascii_url": "https://example.org/資料/結果",
-                    "relative": "資料/結果",
                     "prefix": "--prefix=square-riesz-polarization-certificates-v1.0.2/",
                     "ref": "refs/tags/v1.0.2"}
         self.assertFalse(self.scan(document))
         self.assertEqual(builder.find_absolute_paths(document), [])
 
+    def test_non_ascii_text_that_is_no_path_is_refused_as_text(self) -> None:
+        """Not a path for either scanner, and still not text a record may hold."""
+        for text in ("https://example.org/資料/結果", "資料/結果"):
+            with self.subTest(text=text):
+                self.assertEqual(attestation.local_paths({"v": text}), [])
+                self.assertEqual(builder.find_absolute_paths({"v": text}), [])
+                with self.assertRaisesRegex(attestation.Refused, "not printable ASCII"):
+                    attestation.check_no_secrets_or_placeholders({"v": text})
+
     def test_builder_and_attestation_share_one_pattern(self) -> None:
         self.assertEqual(attestation.LOCAL_PATH.pattern, builder.LOCAL_PATH.pattern)
         self.assertEqual(attestation.HTTP_URL.pattern, builder.HTTP_URL.pattern)
+        self.assertEqual(attestation.PUBLISHED_TEXT.pattern, builder.PUBLISHED_TEXT.pattern)
 
-    # The local-path contract as a table (see LOCAL_PATH). Four November 2026
-    # reviews of the v1.0.2 rebuild each found spellings that a pattern listing
-    # the characters that may not precede a slash missed or refused wrongly.
+    # The local-path contract as a table (see LOCAL_PATH). Reviews of the v1.0.2
+    # rebuild kept finding spellings that patterns grown one example at a time
+    # missed or refused wrongly, so the characters themselves are decided below.
     PATHS = (
         "/\u79d8\u5bc6", "/ space", "//server/share", "built in /\u30d3\u30eb\u30c9",
         "\\\\\u30b5\u30fc\u30d0\\share", "root=/\u00f1", "x /\u00f1", "/home/x", "root=/tmp/a",
@@ -580,6 +589,11 @@ class AttestationPathScanReadsEveryDepth(unittest.TestCase):
         "ld @/home/someone/linker.rsp", "cd /", "test -d ////home/someone",
         "cc -I~/include", "url=\"https://example.org\";root=/tmp/build",
         "url='https://example.org'|/tmp/b",
+        "\\Users\\someone\\AppData\\Local\\Temp\\build", "cl -I\\Users\\someone\\include",
+        "\\??\\C:\\Users\\someone", "C:Users\\someone\\work", "C:Users/someone/work",
+        "cannot open `/home/someone/x'", "`https://example.org`/tmp/b",
+        "~someone/build", "x=~someone/build", "cd ~+/build", "#!/bin/sh", "cmd&/tmp/b",
+        "+/home/someone/b", "-/home/someone/b", "cc -I~someone/include",
     )
     NOT_PATHS = (
         "https://github.com/Driedsandwich/square-riesz-polarization-certificates",
@@ -597,7 +611,45 @@ class AttestationPathScanReadsEveryDepth(unittest.TestCase):
         "x-y/z", "a (b)/c", "noreply@users.noreply.github.com",
         # A lone "/" followed by more text names no place and reads like this.
         "a / b and c", "see https://example.org/a?x=1&y=2 for details",
+        "include/c++/13", "${ROOT}/b", "100%/b", "a*/b", "x=-1/2", "HEAD~1/x", "~5 minutes",
     )
+    # What a slash means after each character a public record may hold: after a
+    # boundary character it starts a path, after any other it continues a word.
+    BOUNDARY = " !\"#&'(,:;<=>@[`{|"
+    CONTINUES = "$%)*+-./?]^_}~" + string.ascii_letters + string.digits
+
+    def test_every_publishable_character_is_decided(self) -> None:
+        published = [chr(c) for c in range(sys.maxunicode + 1)
+                     if attestation.PUBLISHED_TEXT.fullmatch(chr(c))]
+        self.assertEqual(published, [chr(c) for c in range(0x20, 0x7F) if chr(c) != "\\"])
+        self.assertEqual(sorted(self.BOUNDARY + self.CONTINUES), published)
+        for spelling in ("/home/someone/b", "~/b", "~someone/b", "C:/b", "-I/b"):
+            for character in published:
+                text = "x" + character + spelling
+                if character not in self.BOUNDARY and not spelling.startswith("/"):
+                    continue
+                with self.subTest(text=text):
+                    expected = character in self.BOUNDARY
+                    self.assertIs(attestation.contains_local_path(text), expected)
+                    self.assertIs(builder.contains_local_path(text), expected)
+
+    UNPUBLISHABLE = (
+        "find: \u2018/home/someone/x\u2019: No such file or directory",
+        "\u201c/home/someone/x\u201d", "\u00ab/home/someone/x\u00bb", "\u300c/home/someone/x\u300d",
+        "\\Users\\someone\\AppData\\Local\\Temp\\build", "a\\b", "\u8cc7\u6599/\u7d50\u679c",
+        "two\nlines", "a\tb", "\u00a0", "\x7f", "\x00",
+    )
+
+    def test_text_outside_the_published_alphabet_is_refused_at_every_depth(self) -> None:
+        for text in self.UNPUBLISHABLE:
+            for document in ({"v": text}, {"k": [{"deep": text}]}, {text: 1}):
+                with self.subTest(document=document):
+                    self.assertEqual(len(attestation.unpublishable_text(document)), 1)
+                    self.assertEqual(attestation.unpublishable_text(document),
+                                     builder.unpublishable_text(document))
+                    self.assertTrue(self.scan(document))
+        self.assertEqual(attestation.unpublishable_text(
+            {"v": ["Linux-6.8.0 [GCC 13.3.0]", {"n": 1, "t": True, "z": None}]}), [])
 
     def test_the_contract_table_holds_for_both_scanners(self) -> None:
         for text in self.PATHS:

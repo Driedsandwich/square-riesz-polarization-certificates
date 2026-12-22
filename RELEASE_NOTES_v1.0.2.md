@@ -81,11 +81,10 @@ correction above, because they are defects of different kinds.
   tree, the asset builder requires both archive self-checks, and the
   local-path checks of the builder and the publication attestation read every
   key and value at every depth. After reviews of this release, those checks
-  follow one stated contract, held by a table of examples in the tests:
-  http(s) URLs are never paths, and a path is anything that starts with `/`,
-  `~/`, a drive, `\\` or an option glued to one of those at the start of a
-  value or after a separator, including non-ASCII names, `file:` URLs and
-  response files (`@/...`).
+  follow one stated contract, written next to `LOCAL_PATH` in both scripts and
+  decided by the tests for every character a record may hold: a public record
+  is printable ASCII without a backslash, and within that a local path is
+  refused wherever it starts a word.
   The frozen certifiers are unchanged; three findings that would require
   changing them are recorded as proposals in
   `docs/certifier-change-proposals.md`.

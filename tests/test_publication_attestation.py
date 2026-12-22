@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from support import REPO_ROOT, SCRIPTS, copy_repository  # noqa: E402
@@ -44,6 +45,13 @@ import build_publication_attestation as attestation  # noqa: E402
 
 GENERATOR = SCRIPTS / "build_publication_attestation.py"
 CHECK_RELEASE = SCRIPTS / "check_release.py"
+
+#: The publication date the tree carries now, read once. The date is set on the
+#: day of publication, so a test that spelled it out failed on that day.
+PUBLICATION_DATE = re.search(r'(?m)^date-released: "(\d{4}-\d{2}-\d{2})"$',
+                             (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")).group(1)
+DATE_LINE = f'date-released: "{PUBLICATION_DATE}"'
+OTHER_DATE = (date.fromisoformat(PUBLICATION_DATE) + timedelta(days=1)).isoformat()
 
 #: What each leaf of PUBLICATION_AUDIT.json is meant to be, written here and
 #: maintained here rather than read out of the gate's own AUDIT_SCHEMA. Deriving
@@ -389,6 +397,29 @@ class GeneratorCase(unittest.TestCase):
         self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
         self.assertIn(fragment, completed.stderr)
         self.assertFalse(output.exists(), "a refusal must not write the asset")
+
+
+class PublishedAlphabet(GeneratorCase):
+    """Both inputs hold printable ASCII without a backslash, or nothing is written."""
+
+    def test_a_typographic_quote_in_the_record_is_refused(self) -> None:
+        record = build_record()
+        record["platform"] = "find: \u2018/home/someone/x\u2019: No such file or directory"
+        completed, output = self.run_generator(record=record)
+        self.assert_refused(completed, "not printable ASCII without a backslash", output)
+
+    def test_a_rooted_windows_path_in_the_record_is_refused(self) -> None:
+        record = build_record()
+        record["platform"] = "\\Users\\someone\\AppData\\Local\\Temp\\build"
+        completed, output = self.run_generator(record=record)
+        self.assert_refused(completed, "local filesystem path", output)
+
+    def test_a_non_ascii_fact_is_refused(self) -> None:
+        facts = measured()
+        facts["repository_full_name"] = facts["repository_full_name"] + "\u00f1"
+        completed, output = self.run_generator(facts=facts)
+        self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
+        self.assertFalse(output.exists())
 
 
 class ValidInput(GeneratorCase):
@@ -2011,7 +2042,7 @@ class StaticAuditExactSchema(unittest.TestCase):
     def test_the_publication_dates_must_agree(self) -> None:
         path = self.repo / "CITATION.cff"
         text = path.read_text(encoding="utf-8")
-        replaced = re.sub(r'^date-released:.*$', 'date-released: "2026-08-13"', text,
+        replaced = re.sub(r'^date-released:.*$', f'date-released: "{OTHER_DATE}"', text,
                           count=1, flags=re.MULTILINE)
         self.assertNotEqual(replaced, text)
         path.write_text(replaced, encoding="utf-8")
@@ -2022,11 +2053,11 @@ class StaticAuditExactSchema(unittest.TestCase):
         citation = self.repo / "CITATION.cff"
         changelog = self.repo / "CHANGELOG.md"
         citation.write_text(
-            re.sub(r'^date-released:.*$', 'date-released: "2026-08-13"',
+            re.sub(r'^date-released:.*$', f'date-released: "{OTHER_DATE}"',
                    citation.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE),
             encoding="utf-8")
         changelog.write_text(
-            re.sub(r'^## 1\.0\.2 — .*$', '## 1.0.2 — 2026-08-13',
+            re.sub(r'^## 1\.0\.2 — .*$', f'## 1.0.2 — {OTHER_DATE}',
                    changelog.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE),
             encoding="utf-8")
         completed = self.check()
@@ -2096,14 +2127,14 @@ class CitationSemanticParser(unittest.TestCase):
         self.append("<<: *base\n", "normalized sha256")
 
     def test_anchor_on_the_date(self) -> None:
-        self.substitute('date-released: "2026-08-12"', 'date-released: &d "2026-08-12"',
+        self.substitute(DATE_LINE, f'date-released: &d "{PUBLICATION_DATE}"',
                         "date-released lines=0")
 
     def test_alias_injection(self) -> None:
         self.append("other: *d\n", "normalized sha256")
 
     def test_tag_on_the_date(self) -> None:
-        self.substitute('date-released: "2026-08-12"', 'date-released: !!str "2026-01-01"',
+        self.substitute(DATE_LINE, 'date-released: !!str "2026-01-01"',
                         "date-released lines=0")
 
     def test_multiple_yaml_documents(self) -> None:
@@ -2113,13 +2144,13 @@ class CitationSemanticParser(unittest.TestCase):
         self.refuse(b'{date-released: "2026-01-01"}\n', "date-released lines=0")
 
     def test_invalid_calendar_date(self) -> None:
-        self.substitute('"2026-08-12"', '"2026-02-30"', "is not a real calendar date")
+        self.substitute(f'"{PUBLICATION_DATE}"', '"2026-02-30"', "is not a real calendar date")
 
     def test_date_that_does_not_round_trip(self) -> None:
-        self.substitute('"2026-08-12"', '"2026-8-12"', "date-released lines=0")
+        self.substitute(f'"{PUBLICATION_DATE}"', '"2026-8-12"', "date-released lines=0")
 
     def test_citation_and_changelog_disagree(self) -> None:
-        self.substitute('"2026-08-12"', '"2026-08-11"', "publication date disagrees")
+        self.substitute(f'"{PUBLICATION_DATE}"', f'"{OTHER_DATE}"', "publication date disagrees")
 
     def test_a_missing_date_released_is_refused(self) -> None:
         body = self.citation.read_text(encoding="utf-8")
@@ -2561,12 +2592,12 @@ class CitationCanonicalByteProfile(unittest.TestCase):
     # ---- the date line itself ------------------------------------------------
 
     def test_block_scalar_date(self) -> None:
-        self.substitute('date-released: "2026-08-12"', "date-released: >-\n  2026-08-12",
+        self.substitute(DATE_LINE, f"date-released: >-\n  {PUBLICATION_DATE}",
                         "date-released lines=0")
 
     def test_inline_comment_after_the_date(self) -> None:
-        self.substitute('date-released: "2026-08-12"',
-                        'date-released: "2026-08-12" # published',
+        self.substitute(DATE_LINE,
+                        DATE_LINE + " # published",
                         "date-released lines=0")
 
     def test_quoted_key_duplicate_date(self) -> None:
@@ -2582,11 +2613,11 @@ class CitationCanonicalByteProfile(unittest.TestCase):
         self.refuse(stripped.encode("utf-8"), "date-released lines=0")
 
     def test_an_impossible_calendar_date(self) -> None:
-        self.substitute('date-released: "2026-08-12"', 'date-released: "2026-02-30"',
+        self.substitute(DATE_LINE, 'date-released: "2026-02-30"',
                         "is not a real calendar date")
 
     def test_a_date_that_does_not_round_trip(self) -> None:
-        self.substitute('date-released: "2026-08-12"', 'date-released: "2026-8-12"',
+        self.substitute(DATE_LINE, 'date-released: "2026-8-12"',
                         "date-released lines=0")
 
     # ---- the relation with the changelog -------------------------------------
@@ -2594,16 +2625,16 @@ class CitationCanonicalByteProfile(unittest.TestCase):
     def test_a_new_date_on_both_sides_is_accepted(self) -> None:
         """The date is the one thing that legitimately moves at publication."""
         self.citation.write_bytes(
-            self.original.replace(b'date-released: "2026-08-12"',
-                                  b'date-released: "2026-09-01"'))
+            self.original.replace(DATE_LINE.encode("ascii"),
+                                  f'date-released: "{OTHER_DATE}"'.encode("ascii")))
         text = self.changelog.read_text(encoding="utf-8")
-        self.assertEqual(text.count("## 1.0.2 — 2026-08-12"), 1)
-        self.changelog.write_text(text.replace("## 1.0.2 — 2026-08-12",
-                                               "## 1.0.2 — 2026-09-01"), encoding="utf-8")
+        self.assertEqual(text.count(f"## 1.0.2 — {PUBLICATION_DATE}"), 1)
+        self.changelog.write_text(text.replace(f"## 1.0.2 — {PUBLICATION_DATE}",
+                                               f"## 1.0.2 — {OTHER_DATE}"), encoding="utf-8")
         self.assert_accepted()
 
     def test_a_new_date_on_one_side_only_is_refused(self) -> None:
-        self.substitute('date-released: "2026-08-12"', 'date-released: "2026-09-01"',
+        self.substitute(DATE_LINE, f'date-released: "{OTHER_DATE}"',
                         "publication date disagrees")
 
 

@@ -12,7 +12,7 @@
   "internal_manifest": {
     "policy": "MANIFEST_POLICY.json",
     "entry_count": 570,
-    "sha256": "721da0c04eb96f4153439b1eaaac7932685767cfd3dedbb381abd6e977efa422",
+    "sha256": "5a4c7b7d21efd2282517de4ad2d1908ef648063e1d7cef45eee3751ff2346ad2",
     "note": "This file is outside the manifest policy, so recording the manifest digest here is not circular."
   },
   "verification_contract": {

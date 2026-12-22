@@ -133,38 +133,60 @@ SECRET = re.compile(
     r"\bauthorization\s*:|\bbearer\s+[A-Za-z0-9._\-]{10,}|\bAKIA[0-9A-Z]{16}\b|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 # The local-path contract, shared word for word with build_release_assets.py
-# (a test keeps the patterns identical and the two scanners in agreement):
-# http(s) URLs are removed first (up to a space, a quote, "<", ">" or "|")
-# and are never paths. In what is left, a path is a value that begins with
-# "/", or anything that starts with one or more slashes followed by a
-# non-space character, "~/", a drive ("C:\\" or "C:/"), "\\\\" or an option
-# glued to "/", "~/", a drive or "\\\\" ("-I/x", "-I~/x", "-IC:\\x"), when
-# it stands at the start of the text or just after a space, "=", ":", ",",
-# ";", a quote, an opening bracket, "<", ">", "|" or "@" (a response file,
-# "@/x"). A lone "/" counts at the end of the text, or after "=" or ":"
-# when a space follows; a lone "/" with more text after a space is not looked
-# for, because "88 / 88" reads the same way and a lone "/" names no place on
-# a machine. A slash inside a word, a relative path ("a/b", "88/88") or a URL
-# is not a path, and a path inside the query of an http(s) URL is not looked
-# for. Earlier patterns listed the characters that may not precede a slash and
-# kept missing spellings (non-ASCII names, "file:" URLs, option-glued paths,
-# response files) found by four November 2026 reviews of the v1.0.2 rebuild.
-HTTP_URL = re.compile(r"(?i)\bhttps?://[^\s\"'<>|]*")
+# (a test keeps the patterns identical and the two scanners in agreement).
+# Two gates, so that the set of spellings to decide about is finite:
+# 1. PUBLISHED_TEXT. Every key and string of a public record is printable ASCII
+#    without a backslash. Real records need nothing else, and this alone refuses
+#    Windows and UNC paths, typographic quotes around a path and paths with
+#    non-ASCII names, whatever precedes them.
+# 2. LOCAL_PATH, for the 94 characters that are left. http(s) URLs are removed
+#    first (up to a space, a quote, "<", ">", "|" or a backquote) and are never
+#    paths. In what is left, a path is a value that begins with "/", or one of
+#    these at the start of the text or just after a boundary character:
+#    one or more slashes followed by a character that is not a space or a slash;
+#    "~/" or "~name/"; a one-letter drive and ":" with a slash later in the same
+#    word; or any of those glued to an option or a diff sign ("-I/x", "-/x",
+#    "+/x"). The boundary characters are a space and ! " # & ' ( , : ; < = > @
+#    [ ` { |. After any other character ($ % ) * + - . / ? ] ^ _ } ~, a letter
+#    or a digit) a slash continues a word, as in "a/b", "88/88" or "${X}/b".
+#    A lone "/" counts at the end of the text, or after "=" or ":" when a space
+#    follows; with more text after a space it does not, because "88 / 88" reads
+#    the same way and a lone "/" names no place on a machine.
+# Not looked for: a path inside an http(s) URL, and an encoded slash ("%2F").
+# LOCAL_PATH also knows backslash spellings, so that the refusal names a path.
+PUBLISHED_TEXT = re.compile(r"[ -\[\]-~]*")
+HTTP_URL = re.compile(r"(?i)\bhttps?://[^\s\"'<>|`]*")
+_ROOTED = (r"(?:/+[^\s/\\]"
+           r"|~(?:[A-Za-z_][A-Za-z0-9._-]*|[+-])?/"
+           r"|[A-Za-z]:[^\s/\\]*[\\/]"
+           r"|\\+[^\s\\])")
 LOCAL_PATH = re.compile(
     r"\A/"
-    r"|(?:\A|(?<=[\s=:,;'\"(\[{<>|@]))"
-    r"(?:/+[^\s/\\]"
-    r"|/\Z"
-    r"|~/"
-    r"|[A-Za-z]:[\\/]"
-    r"|\\\\[^\s\\]"
-    r"|-{1,2}[A-Za-z][A-Za-z0-9_-]*(?:/|~/|[A-Za-z]:[\\/]|\\\\))"
+    r"|(?:\A|(?<=[\s!\"#&'(,:;<=>@\[`{|]))"
+    r"(?:" + _ROOTED +
+    r"|[-+]{1,2}(?:[A-Za-z][A-Za-z0-9_-]*)?" + _ROOTED +
+    r"|/\Z)"
     r"|(?<=[=:])/(?:\s|\Z)")
 
 
 def contains_local_path(text: str) -> bool:
     """True if a local path begins anywhere in ``text`` outside an http(s) URL."""
     return LOCAL_PATH.search(HTTP_URL.sub(" ", text)) is not None
+
+
+def unpublishable_text(value, where: str = "$") -> list[str]:
+    """Every key or string, at any depth, that is not PUBLISHED_TEXT."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found += unpublishable_text(key, f"{where} (key)")
+            found += unpublishable_text(item, f"{where}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found += unpublishable_text(item, f"{where}[{index}]")
+    elif isinstance(value, str) and PUBLISHED_TEXT.fullmatch(value) is None:
+        found.append(f"{where}={value!a}")
+    return found
 
 
 # The pinned archive command names the null device; that is not a local path.
@@ -722,6 +744,10 @@ def check_no_secrets_or_placeholders(*documents) -> None:
         found = local_paths(document)
         if found:
             raise Refused(f"input contains a local filesystem path at {found[0]}")
+        unusual = unpublishable_text(document)
+        if unusual:
+            raise Refused("input contains text that is not printable ASCII without a backslash "
+                          f"at {unusual[0]}")
 
 
 def local_paths(value, where: str = "$") -> list[str]:
