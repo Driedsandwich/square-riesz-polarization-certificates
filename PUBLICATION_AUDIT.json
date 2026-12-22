@@ -100,7 +100,7 @@
         "builder_script_blob_oid and builder_script_mode",
         "builder_script_target_sha256 and builder_script_executed_sha256",
         "builder_script_matches_target",
-        "output_inventory, the exact three published file names"
+        "output_inventory, the exact three file names in the output directory"
       ],
       "archive_command_source": "derived from the argv that actually ran, with the repository path and the output path replaced, so the recorded command cannot drift from the executed one"
     },
@@ -110,7 +110,7 @@
       "2": "refused before the publication commit point; this run published no output directory, and one that was already there is left as it was",
       "3": "the publishing rename succeeded and a later step failed, or whether it succeeded could not be determined. After a successful rename the output exists; whether its directory entry survives a power loss is unknown. This holds even when the inspection that would describe the output also fails: everything after the rename is caught as BaseException and reclassified, the inspection is a non-throwing best-effort helper, and an undetermined check is reported as unknown rather than as false. The command must not be re-run and the directory must not be uploaded automatically. Measured counterexamples: failing the parent fsync after the rename produced exit 2 and 'nothing published' over a complete three-file directory; failing the inspection as well produced the same wrong report a second time."
     },
-    "commit_point_boundary": "The publication transaction spans the os.rename / os.replace call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled.",
+    "commit_point_boundary": "The publication transaction spans the os.rename call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled.",
     "renamed_directory_identity": "The staging directory's (st_dev, st_ino) is recorded before the rename and compared with the destination afterwards, so an interrupted publish can report whether the directory on disk is the staging directory that was moved. Where inode identity is not decisive the field is null and the classification stays conservative.",
     "release_assets": [
       "square-riesz-polarization-certificates-v1.0.2.zip",

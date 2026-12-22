@@ -152,8 +152,7 @@ version, never by moving the tag.
 **The draft's contents are counted, not assumed.** The draft Release must carry
 exactly the two assets above before it is published.
 
-**Where the commit point actually is.** `os.rename` finishes
-inside the C call, and an interruption can arrive before the next Python
+**Where the commit point actually is.** `os.rename` finishes inside the C call, and an interruption can arrive before the next Python
 statement records that it did. Wrapping the call alone is not enough: the
 statement after the guard, and the success report after the helper returns, are
 both after the output exists. The transaction therefore runs from the syscall to
@@ -168,9 +167,8 @@ here pretends otherwise. What is bounded is the *reporting*: no path prints
 that nothing was published when something may have been.
 
 **Where the digests live.** The distribution asset digests and sizes are
-recorded in GitHub's own Release asset
-metadata, which you can confirm by downloading the assets. They are not
-recorded in `PUBLICATION_STATUS.md`, and not in these notes: an archive's digest
+recorded in GitHub's own Release asset metadata, which you can confirm by
+downloading the assets. They are not recorded in `PUBLICATION_STATUS.md`, and not in these notes: an archive's digest
 cannot be stated by a file inside that archive.
 
 **What is authoritative, and what is not.** GitHub's generated Release
