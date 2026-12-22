@@ -174,7 +174,7 @@ DROPPED_ENVIRONMENT = (
 DETERMINISM_NOTE = (
     "Byte-identical output is asserted for repeated builds of the same commit with "
     "the same git version on the same platform, with the environment fixed as "
-    "recorded above -- notably TZ=UTC, because git archive writes DOS member "
+    "this record says -- notably TZ=UTC, because git archive writes DOS member "
     "timestamps in local time and an inherited TZ changed the digest. "
     "Cross-platform and cross-git-version reproducibility is not claimed.")
 

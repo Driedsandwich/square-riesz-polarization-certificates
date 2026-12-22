@@ -12,7 +12,7 @@
   "internal_manifest": {
     "policy": "MANIFEST_POLICY.json",
     "entry_count": 570,
-    "sha256": "12dde8cd4555d4d8c9952e681381f99c3bf54dada89d6bc231db9655ca18ae84",
+    "sha256": "faeab5117854957b6a1ec3939dbc7901584f9d8013225ddc2010c473bf9834ba",
     "note": "This file is outside the manifest policy, so recording the manifest digest here is not circular."
   },
   "verification_contract": {
@@ -176,7 +176,7 @@
     "builder_source_binding": "A release build is valid only when the executing script is byte-identical to scripts/build_release_assets.py inside the target commit. HEAD must be the target; the builder blob is read out of the raw target tree with a strict cat-file --batch, its bytes are hashed, the running file's bytes are hashed, and a mismatch is refused before any output exists. The running file is hashed again before the record is written. Measured counterexample: a target whose builder blob was different bytes from the script that ran produced exit 0 for the pre-tag build, the tagged build and the publication attestation, because the record held a 40-hex blob id and a 64-hex file digest that were never required to describe the same bytes.",
     "exit_codes": {
       "0": "the output directory was published and its durability confirmed",
-      "2": "refused before the publication commit point; this run wrote no output directory, and one that was already there is left as it was",
+      "2": "refused before the publication commit point; this run published no output directory, and one that was already there is left as it was",
       "3": "the publishing rename succeeded and a later step failed, or whether it succeeded could not be determined. After a successful rename the output exists; whether its directory entry survives a power loss is unknown. This holds even when the inspection that would describe the output also fails: everything after the rename is caught as BaseException and reclassified, the inspection is a non-throwing best-effort helper, and an undetermined check is reported as unknown rather than as false. The command must not be re-run and the directory must not be uploaded automatically. Measured counterexamples: failing the parent fsync after the rename produced exit 2 and 'nothing published' over a complete three-file directory; failing the inspection as well produced the same wrong report a second time."
     },
     "commit_point_boundary": "The publication transaction spans the os.rename / os.replace call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled.",
@@ -203,7 +203,7 @@
     "release_relations": "The measured facts must be internally consistent so that an API answer from another release or another run cannot be mixed in: the repository full name, the draft's tag name and draft state, each CI run's workflow name, event, head branch and head SHA, the replay artifact's name, parent run and expiry, and each asset's canonical name and parent release id.",
     "exit_codes": {
       "0": "the asset was written and its durability confirmed",
-      "2": "refused before os.replace; this run wrote no asset, and a file that was already there is left as it was",
+      "2": "refused before os.replace; this run published no asset, and a file that was already there is left as it was",
       "3": "os.replace succeeded and a later step failed, or whether it succeeded could not be determined. After a successful replace the asset exists; its durability is unknown. This holds even when the read-back that would describe it also fails, in which case the report says the file exists and that verification was unavailable. Measured counterexamples: a failing directory fsync produced exit 2 and 'nothing published' over a complete 4,626-byte asset; adding a failing read-back produced the same wrong report over a complete 9,414-byte asset."
     },
     "draft_asset_inventory": "The draft Release's exact asset inventory before this document is uploaded is a measured input: count 2, the ZIP and its checksum companion in canonical order, the two recorded asset ids, no duplicates, and the attestation's own name absent. The inventory after the upload -- exactly those two plus this file -- cannot be recorded here, because a file cannot describe its own upload; it belongs to the external execution evidence and to GitHub's generated Release attestation.",

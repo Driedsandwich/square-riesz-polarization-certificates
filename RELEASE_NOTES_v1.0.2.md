@@ -79,10 +79,9 @@ correction above, because they are defects of different kinds.
   release check inspects every stored replay record, `--expect-all` requires
   all 88 verifiers to certify, the proof counters must describe one bisection
   tree, and the asset builder requires both archive self-checks.
-- The build record that the attestation embeds holds no text reported by the
-  build machine: it does not name the Git, Python or operating system used. The
-  builder and the attestation generator read one table, `RECORD_ROWS`, and
-  refuse a record that differs from it in a key, a value, a type or an order.
+- The build record that the attestation embeds does not name the Git, Python or
+  operating system that built it. The builder and the attestation generator
+  check the record against one table, `RECORD_ROWS`.
 - The frozen certifiers are unchanged; three findings that would require
   changing them are recorded as proposals in
   `docs/certifier-change-proposals.md`.
@@ -152,7 +151,7 @@ preimage without access to the build machine.
 
 **Delivery states.** Both generators distinguish a refusal from a durability
 question. Exit `2` means this run stopped before its publication commit point
-and wrote no output; a destination that was already there is left as it was.
+and published no output; a destination that was already there is left as it was.
 Exit `3` means the output was written but a later step failed, or that the tool
 could not determine whether it was written; it is not something to retry
 automatically, and the destination has to be checked by hand. Once the tag
