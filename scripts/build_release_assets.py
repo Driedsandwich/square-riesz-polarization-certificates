@@ -162,6 +162,12 @@ FIXED_ENVIRONMENT = {
     "GIT_CONFIG_SYSTEM": os.devnull,
     "GIT_TERMINAL_PROMPT": "0",
 }
+# The record spells the null device one way, whatever the machine that builds or
+# reads it calls it, so that a record does not become wrong on another system.
+RECORDED_NULL_DEVICE = "/dev/null"
+RECORDED_FIXED_ENVIRONMENT = {
+    name: RECORDED_NULL_DEVICE if value == os.devnull else value
+    for name, value in FIXED_ENVIRONMENT.items()}
 # Named only so the build record can say what was excluded on purpose.
 DROPPED_ENVIRONMENT = (
     "GIT_REPLACE_REF_BASE", "GIT_ATTR_SOURCE", "GIT_DIR", "GIT_WORK_TREE",
@@ -230,7 +236,7 @@ RECORD_ROWS: dict[tuple[str, ...], tuple[str, object]] = {
          lambda r: r["builder_script_target_sha256"]),
         ("builder_script_matches_target", COMPUTED, lambda r: True),
         ("archive_command", COMPUTED, lambda r: [
-            "git", "--no-replace-objects", "-c", f"core.attributesFile={os.devnull}", "-C",
+            "git", "--no-replace-objects", "-c", f"core.attributesFile={RECORDED_NULL_DEVICE}", "-C",
             REDACTED_REPOSITORY, "archive", "--format=zip", COMPRESSION_LEVEL,
             f"--prefix={PROJECT}-v{r['version']}/", f"--output={REDACTED_OUTPUT_ZIP}",
             r["target_commit"]]),
@@ -241,7 +247,7 @@ RECORD_ROWS: dict[tuple[str, ...], tuple[str, object]] = {
             f"--prefix={PROJECT}-v{r['version']}/ <target>")),
         ("environment", CONSTANT, {
             "timezone": "UTC", "locale": "C", "inherited": list(INHERITED_ENVIRONMENT),
-            "fixed": dict(FIXED_ENVIRONMENT), "dropped": list(DROPPED_ENVIRONMENT)}),
+            "fixed": dict(RECORDED_FIXED_ENVIRONMENT), "dropped": list(DROPPED_ENVIRONMENT)}),
         ("asset/name", COMPUTED, _zip_name),
         ("asset/sha256", COMPUTED, _SHA256),
         ("asset/size", COMPUTED, int),
@@ -961,7 +967,7 @@ def find_absolute_paths(value, path: str = "") -> list[str]:
         for index, item in enumerate(value):
             found += find_absolute_paths(item, f"{path}[{index}]")
     elif isinstance(value, str):
-        if value == os.devnull or value == f"core.attributesFile={os.devnull}":
+        if value in (RECORDED_NULL_DEVICE, f"core.attributesFile={RECORDED_NULL_DEVICE}"):
             return found
         if contains_local_path(value):
             found.append(f"{path}={value}")
@@ -969,11 +975,13 @@ def find_absolute_paths(value, path: str = "") -> list[str]:
 
 
 def redact_argument(element: str, repository: Path, staged_asset: Path) -> str:
-    """Replace the two local paths in the archive argv, leaving the rest exact."""
+    """Replace the two local paths and the null device in the archive argv."""
     if element == str(repository):
         return REDACTED_REPOSITORY
     if element == f"--output={staged_asset}":
         return f"--output={REDACTED_OUTPUT_ZIP}"
+    if element == f"core.attributesFile={os.devnull}":
+        return f"core.attributesFile={RECORDED_NULL_DEVICE}"
     return element
 
 
@@ -1088,7 +1096,7 @@ def build(arguments: argparse.Namespace) -> dict:
                 "timezone": FIXED_ENVIRONMENT["TZ"],
                 "locale": FIXED_ENVIRONMENT["LC_ALL"],
                 "inherited": list(INHERITED_ENVIRONMENT),
-                "fixed": dict(FIXED_ENVIRONMENT),
+                "fixed": dict(RECORDED_FIXED_ENVIRONMENT),
                 "dropped": list(DROPPED_ENVIRONMENT),
             },
             "asset": {"name": asset_name, "sha256": asset_digest,

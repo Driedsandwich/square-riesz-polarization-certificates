@@ -279,7 +279,7 @@ def build_record() -> dict:
         "determinism_note": builder.DETERMINISM_NOTE,
         "environment": {"timezone": "UTC", "locale": "C",
                         "inherited": list(builder.INHERITED_ENVIRONMENT),
-                        "fixed": dict(builder.FIXED_ENVIRONMENT),
+                        "fixed": dict(builder.RECORDED_FIXED_ENVIRONMENT),
                         "dropped": list(builder.DROPPED_ENVIRONMENT)},
         "asset": {"name": attestation.ZIP_NAME, "sha256": ZIP_DIGEST, "size": 700000,
                   "entry_count": 760, "file_count": FILE_COUNT, "uncompressed_size": 1800000,
@@ -515,6 +515,18 @@ class RecordTextIsPinned(GeneratorCase):
                 completed, output = self.run_generator(record=record, output_name=f"{name}.json")
                 self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
                 self.assertFalse(output.exists())
+
+    def test_a_record_reads_the_same_where_the_null_device_has_another_name(self) -> None:
+        """Both scripts are loaded as they load where os.devnull is ``nul``."""
+        code = ("import json, os, sys\nos.devnull = 'nul'\n"
+                f"sys.path.insert(0, {str(Path(builder.__file__).parent)!r})\n"
+                "import build_release_assets as builder\n"
+                "assert builder.FIXED_ENVIRONMENT['GIT_CONFIG_GLOBAL'] == 'nul'\n"
+                "print(builder.record_problems(json.load(sys.stdin)))\n")
+        completed = subprocess.run([sys.executable, "-B", "-c", code], text=True,
+                                   input=json.dumps(build_record()), capture_output=True)
+        self.assertEqual((completed.returncode, completed.stdout.strip()), (0, "[]"),
+                         completed.stderr)
 
     def test_the_record_has_no_field_for_the_build_machine(self) -> None:
         self.assertEqual({origin for origin, _ in builder.RECORD_ROWS.values()},

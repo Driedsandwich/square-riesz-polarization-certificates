@@ -46,8 +46,8 @@ exact value. They were not produced by an outward-rounding procedure.
 
 ## Provenance wording corrections
 
-The descriptive `symmetry_or_family` field of two configurations claimed exact
-symmetries that the published finite decimals do not have. That field is
+The descriptive `symmetry_or_family` field of two configurations, n=15 and n=16,
+did not match the exact symmetries of the published finite decimals. That field is
 non-normative provenance prose; no bound depends on it, and no number changes
 as a result of this correction. The exact invariance of every configuration
 under the eight symmetries of the square is now computable directly with

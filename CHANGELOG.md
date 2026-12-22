@@ -9,11 +9,11 @@ What a user of the results or the scripts has to know. No configuration, certifi
 ### Results
 
 - The `rigorous_upper_witness` decimal of 18 of the 44 rows of `data/certified-results.csv` and `data/certified-results.json` is one unit larger in the last digit, and `interval_width` follows it. The earlier decimals had been rounded to nearest and lay below the exact value, so they were not upper bounds. If you copied these columns from v1.0.0 or v1.0.1, copy them again; `docs/errata-v1.0.1.md` lists the rows.
-- The `symmetry_or_family` text of `n=15` and `n=16` no longer claims exact symmetries that the published decimals do not have. No number depends on it.
+- The `symmetry_or_family` text of `n=15` and `n=16` now states the exact symmetries of the published decimals. No number depends on it.
 
 ### Running the scripts
 
-- Do not run the certifiers under `python -O` or with `PYTHONOPTIMIZE` set: it disables the `assert` statements they check themselves with. `verify_one.py` and `verify_all.py` now refuse to start that way.
+- Do not run the certifiers under `python -O` or with `PYTHONOPTIMIZE=1`: that disables the `assert` statements they check themselves with. `verify_one.py` and `verify_all.py` now refuse to start that way.
 - `verify_all.py --output-dir` needs a directory that is empty or does not exist yet.
 - `verify_one.py` and `verify_all.py` count a run as certified on its complete proof output, not on a `CERTIFIED` line alone.
 - `validate_replay_output.py --expect-all` fails unless every verifier in the replay is certified.
