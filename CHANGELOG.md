@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.0.2 — 2026-08-12
+## 1.0.2 — 2026-12-22
 
 ### Verification gates
 
