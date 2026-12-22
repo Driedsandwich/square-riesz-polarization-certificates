@@ -185,12 +185,41 @@ DETERMINISM_NOTE = (
 # itself is published unless a row here allows it. CONSTANT is text of this
 # script, COMPUTED comes from the commit, the archive, the command line or the
 # clock, and ENVIRONMENT is reported by a tool of the build machine. The last
-# kind is numbers and fixed words only: a locally labelled Git, Python or
-# kernel, whose label could be a directory or a machine name, is refused.
+# kind is numbers and fixed words only, because the label of a locally built
+# Git, Python or kernel can be a directory or a machine name: the builder
+# publishes the part it knows and says that it left the rest out
+# (without_label), and a record that holds the label anyway is refused.
 CONSTANT, COMPUTED, ENVIRONMENT = "constant", "computed", "environment"
 _N, _VERSION, _SHA40, _SHA256 = (
     r"(?:0|[1-9][0-9]*)", r"[0-9]+\.[0-9]+\.[0-9]+", r"[0-9a-f]{40}", r"[0-9a-f]{64}")
 _ZIP = PROJECT + "-v" + _VERSION + r"\.zip"
+
+
+_OMITTED = " (label omitted)"
+# For each tool, the whole of a report that is published as it stands, and the
+# leading part that is published, with _OMITTED after it, of any other report.
+TOOL_REPORTS = {
+    "git_version": (
+        r"git version [0-9]+(?:\.[0-9]+)+(?: \(Apple Git-[0-9]+(?:\.[0-9]+)*\))?",
+        r"git version [0-9]+(?:\.[0-9]+)+"),
+    "python_version": (
+        r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?",
+        r"[0-9]+\.[0-9]+\.[0-9]+"),
+    "platform": (
+        r"macOS-[0-9]+(?:\.[0-9]+)*-(?:arm64-arm|x86_64-i386)-64bit(?:-Mach-O)?"
+        r"|Linux-[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?(?:-(?:generic|azure|aws|gcp|amd64|arm64))?"
+        r"-(?:x86_64|aarch64)-with-glibc[0-9]+(?:\.[0-9]+)*",
+        r"(?:macOS|Linux|Windows)-[0-9]+(?:\.[0-9]+)*"),
+}
+
+
+def without_label(tool: str, report: str) -> str:
+    """What the record says of a tool: numbers and fixed words, never a label."""
+    whole, leading = TOOL_REPORTS[tool]
+    if re.fullmatch(whole, report):
+        return report
+    known = re.match(leading, report)
+    return (known.group() if known else "unknown") + _OMITTED
 
 
 def _words(*values: str) -> str:
@@ -240,13 +269,8 @@ RECORD_ROWS: dict[tuple[str, ...], tuple[str, re.Pattern[str]]] = {
         *((f"environment/fixed/{name}", CONSTANT,
            "/dev/null" if value == os.devnull else _words(value))
           for name, value in FIXED_ENVIRONMENT.items()),
-        ("git_version", ENVIRONMENT,
-         r"git version [0-9]+(?:\.[0-9]+)+(?: \(Apple Git-[0-9]+(?:\.[0-9]+)*\))?"),
-        ("python_version", ENVIRONMENT, r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?"),
-        ("platform", ENVIRONMENT,
-         r"macOS-[0-9]+(?:\.[0-9]+)*-(?:arm64-arm|x86_64-i386)-64bit(?:-Mach-O)?"
-         r"|Linux-[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?(?:-(?:generic|azure|aws|gcp|amd64|arm64))?"
-         r"-(?:x86_64|aarch64)-with-glibc[0-9]+(?:\.[0-9]+)*"),
+        *((tool, ENVIRONMENT, f"{whole}|(?:{leading}|unknown){re.escape(_OMITTED)}")
+          for tool, (whole, leading) in TOOL_REPORTS.items()),
         ("asset/name", COMPUTED, _ZIP),
         ("asset/sha256", COMPUTED, _SHA256),
         ("asset/size", COMPUTED, _N),
@@ -1072,9 +1096,9 @@ def build(arguments: argparse.Namespace) -> dict:
                 "fixed": dict(FIXED_ENVIRONMENT),
                 "dropped": list(DROPPED_ENVIRONMENT),
             },
-            "git_version": git("version", repository=repository),
-            "python_version": platform.python_version(),
-            "platform": platform.platform(),
+            "git_version": without_label("git_version", git("version", repository=repository)),
+            "python_version": without_label("python_version", platform.python_version()),
+            "platform": without_label("platform", platform.platform()),
             "asset": {"name": asset_name, "sha256": asset_digest,
                       "size": staged_asset.stat().st_size, **archive_facts},
             "sidecar": {"name": sidecar_name,
