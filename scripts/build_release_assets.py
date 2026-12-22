@@ -86,10 +86,11 @@ SELF_CHECK_SUMMARY = re.compile(
 # The local-path contract, shared word for word with build_publication_attestation.py
 # (a test keeps the patterns identical and the two scanners in agreement).
 # Two gates, so that the set of spellings to decide about is finite:
-# 1. PUBLISHED_TEXT. Every key and string of a public record is printable ASCII
-#    without a backslash. Real records need nothing else, and this alone refuses
-#    Windows and UNC paths, typographic quotes around a path and paths with
-#    non-ASCII names, whatever precedes them.
+# 1. PUBLISHED_TEXT. Every key and string of the build record and of the measured
+#    facts is printable ASCII without a backslash. Real ones need nothing else,
+#    and this alone refuses paths spelled with a backslash, typographic quotes
+#    around a path and paths with non-ASCII names, whatever precedes them.
+#    "C:/x" and "//server/share" are ordinary text here and are left to 2.
 # 2. LOCAL_PATH, for the 94 characters that are left. http(s) URLs are removed
 #    first (up to a space, a quote, "<", ">", "|" or a backquote) and are never
 #    paths. In what is left, a path is a value that begins with "/", or one of
@@ -100,9 +101,10 @@ SELF_CHECK_SUMMARY = re.compile(
 #    "+/x"). The boundary characters are a space and ! " # & ' ( , : ; < = > @
 #    [ ` { |. After any other character ($ % ) * + - . / ? ] ^ _ } ~, a letter
 #    or a digit) a slash continues a word, as in "a/b", "88/88" or "${X}/b".
-#    A lone "/" counts at the end of the text, or after "=" or ":" when a space
-#    follows; with more text after a space it does not, because "88 / 88" reads
-#    the same way and a lone "/" names no place on a machine.
+#    A slash with a space after it, as in "'/ build/x'" or "-I/ build", counts
+#    after any boundary character except a space, and after an option or a diff
+#    sign; at the end of the text it counts after a space too. Between spaces
+#    with more text after it, it does not, because "88 / 88" reads the same way.
 # Not looked for: a path inside an http(s) URL, and an encoded slash ("%2F").
 # LOCAL_PATH also knows backslash spellings, so that the refusal names a path.
 PUBLISHED_TEXT = re.compile(r"[ -\[\]-~]*")
@@ -115,9 +117,9 @@ LOCAL_PATH = re.compile(
     r"\A/"
     r"|(?:\A|(?<=[\s!\"#&'(,:;<=>@\[`{|]))"
     r"(?:" + _ROOTED +
-    r"|[-+]{1,2}(?:[A-Za-z][A-Za-z0-9_-]*)?" + _ROOTED +
-    r"|/\Z)"
-    r"|(?<=[=:])/(?:\s|\Z)")
+    r"|[-+]{1,2}(?:[A-Za-z][A-Za-z0-9_-]*)?(?:" + _ROOTED + r"|/+(?:\s|\Z))"
+    r"|/+\Z)"
+    r"|(?<=[!\"#&'(,:;<=>@\[`{|])/+\s")
 
 
 def contains_local_path(text: str) -> bool:

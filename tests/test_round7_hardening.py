@@ -594,6 +594,10 @@ class AttestationPathScanReadsEveryDepth(unittest.TestCase):
         "cannot open `/home/someone/x'", "`https://example.org`/tmp/b",
         "~someone/build", "x=~someone/build", "cd ~+/build", "#!/bin/sh", "cmd&/tmp/b",
         "+/home/someone/b", "-/home/someone/b", "cc -I~someone/include",
+        # A first component that begins with a space.
+        "find: '/ audit build/workspace': No such file or directory",
+        "\"/ private/build\"", "`/ x/y`", "(/ x/y)", "'// share/x'", "cc -I/ audit/include",
+        "--output=/ x", "a:/ x",
     )
     NOT_PATHS = (
         "https://github.com/Driedsandwich/square-riesz-polarization-certificates",
@@ -632,6 +636,15 @@ class AttestationPathScanReadsEveryDepth(unittest.TestCase):
                     expected = character in self.BOUNDARY
                     self.assertIs(attestation.contains_local_path(text), expected)
                     self.assertIs(builder.contains_local_path(text), expected)
+        for character in published:  # a slash with a space after it
+            text = "x" + character + "/ audit build/workspace"
+            with self.subTest(text=text):
+                expected = character in self.BOUNDARY.replace(" ", "") + "+-"
+                if character in "+-":  # a sign counts only where a word starts
+                    self.assertFalse(attestation.contains_local_path(text))
+                    text = "x " + character + "/ audit build/workspace"
+                self.assertIs(attestation.contains_local_path(text), expected)
+                self.assertIs(builder.contains_local_path(text), expected)
 
     UNPUBLISHABLE = (
         "find: \u2018/home/someone/x\u2019: No such file or directory",

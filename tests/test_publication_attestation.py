@@ -51,7 +51,9 @@ CHECK_RELEASE = SCRIPTS / "check_release.py"
 PUBLICATION_DATE = re.search(r'(?m)^date-released: "(\d{4}-\d{2}-\d{2})"$',
                              (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")).group(1)
 DATE_LINE = f'date-released: "{PUBLICATION_DATE}"'
-OTHER_DATE = (date.fromisoformat(PUBLICATION_DATE) + timedelta(days=1)).isoformat()
+EARLIER_DATE, OTHER_DATE, FAR_DATE = (
+    (date.fromisoformat(PUBLICATION_DATE) + timedelta(days=days)).isoformat()
+    for days in (-1, 1, 20))
 
 #: What each leaf of PUBLICATION_AUDIT.json is meant to be, written here and
 #: maintained here rather than read out of the gate's own AUDIT_SCHEMA. Deriving
@@ -243,6 +245,8 @@ BUILDER_SHA256 = "56" * 32
 SIDECAR_BYTES = f"{ZIP_DIGEST}  {attestation.ZIP_NAME}\n".encode()
 SIDECAR_DIGEST = hashlib.sha256(SIDECAR_BYTES).hexdigest()
 FILE_COUNT = 606
+MANIFEST_LINE = "expected=570 listed=570 missing=0 unexpected=0 bad_hash=0 errors=0"
+RELEASE_LINE = "certified_rows=44 certifier_dirs=44 replay=88/88 issues=0"
 
 ARCHIVE_COMMAND = [*attestation.EXPECTED_ARCHIVE_COMMAND, MERGE]
 
@@ -270,13 +274,7 @@ def build_record() -> dict:
         "archive_command": list(ARCHIVE_COMMAND),
         "repository": "<REPOSITORY>",
         "output_zip": "<OUTPUT_ZIP>",
-        "generation_semantics": (
-            "git archive --format=zip -9 "
-            "--prefix=square-riesz-polarization-certificates-v1.0.2/ <target>"),
-        "environment": {"timezone": "UTC", "locale": "C",
-                        "inherited": ["PATH", "HOME"],
-                        "fixed": {"TZ": "UTC", "LC_ALL": "C"},
-                        "dropped": ["GIT_DIR", "GIT_WORK_TREE", "GIT_NAMESPACE"]},
+        **copy.deepcopy(attestation.RECORD_CONSTANTS),
         "git_version": "git version 2.51.0",
         "python_version": "3.13.14",
         "platform": "macOS-26.5.2-arm64",
@@ -288,12 +286,11 @@ def build_record() -> dict:
         "raw_tree_comparison": {"tree_paths": FILE_COUNT, "compared_paths": FILE_COUNT,
                                 "executable_paths": 0},
         "archive_self_verification": {
-            "ran": {"verify_manifest.py": {"exit_code": 0, "stdout_tail": ["manifest ok"]},
-                    "check_release.py": {"exit_code": 0, "stdout_tail": ["issues=0"]}},
+            "ran": {"verify_manifest.py": {"exit_code": 0, "stdout_tail": [MANIFEST_LINE]},
+                    "check_release.py": {"exit_code": 0, "stdout_tail": [RELEASE_LINE]}},
             "not_present_in_archive": []},
         "expected_asset_sha256": ZIP_DIGEST,
         "output_inventory": attestation.OUTPUT_INVENTORY,
-        "determinism_note": "Byte-identical for repeated builds of the same commit under TZ=UTC.",
         "github_writes": 0,
     }
 
@@ -397,6 +394,66 @@ class GeneratorCase(unittest.TestCase):
         self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
         self.assertIn(fragment, completed.stderr)
         self.assertFalse(output.exists(), "a refusal must not write the asset")
+
+
+class RecordTextIsPinned(GeneratorCase):
+    """The attestation embeds the record, so no string in it may be free text."""
+
+    FIND = "find: '/ audit build/workspace': No such file or directory"
+
+    def refuse_tail(self, script: str, tail: list) -> None:
+        record = build_record()
+        record["archive_self_verification"]["ran"][script]["stdout_tail"] = tail
+        completed, output = self.run_generator(record=record)
+        self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
+        self.assertFalse(output.exists())
+
+    def test_a_tail_that_is_not_the_one_summary_line_is_refused(self) -> None:
+        for script, line in (("verify_manifest.py", MANIFEST_LINE),
+                             ("check_release.py", RELEASE_LINE)):
+            for tail in ([self.FIND], [], [line, self.FIND], [line, "done"], [line, line],
+                         [line + " "], [line + " someone_machine=1"], ["someone_machine=1"],
+                         [line + " root=workspace"], [line.replace("=", ": ")],
+                         [line.replace("=0", "=1")], [line.upper()]):
+                with self.subTest(script=script, tail=tail):
+                    self.refuse_tail(script, tail)
+
+    def test_each_check_must_carry_its_own_line(self) -> None:
+        self.refuse_tail("verify_manifest.py", [RELEASE_LINE])
+        self.refuse_tail("check_release.py", [MANIFEST_LINE])
+
+    def test_every_other_string_of_the_record_is_pinned(self) -> None:
+        """Replace each string, wherever it is, with text no path scan objects to."""
+        def strings(value, where=()):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    yield from strings(item, (*where, key))
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    yield from strings(item, (*where, index))
+            elif isinstance(value, str):
+                yield where
+        places = list(strings(build_record()))
+        self.assertGreater(len(places), 60)
+        for where in places:
+            record = copy.deepcopy(build_record())  # the fixture shares module constants
+            slot = record
+            for step in where[:-1]:
+                slot = slot[step]
+            slot[where[-1]] = "built on the desk of someone"
+            with self.subTest(where=where), self.assertRaises(attestation.Refused):
+                attestation.check_build_record(record)
+                attestation.check_cross_field(measured(), record)
+                attestation.check_record_text(record)
+
+    def test_every_string_of_the_facts_is_pinned(self) -> None:
+        for name, value in measured().items():
+            if not isinstance(value, str):
+                continue
+            facts = {**measured(), name: "built on the desk of someone"}
+            with self.subTest(name=name), self.assertRaises(attestation.Refused):
+                attestation.check_facts(facts)
+                attestation.check_cross_field(facts, build_record())
 
 
 class PublishedAlphabet(GeneratorCase):
@@ -2150,6 +2207,9 @@ class CitationSemanticParser(unittest.TestCase):
         self.substitute(f'"{PUBLICATION_DATE}"', '"2026-8-12"', "date-released lines=0")
 
     def test_citation_and_changelog_disagree(self) -> None:
+        self.substitute(f'"{PUBLICATION_DATE}"', f'"{EARLIER_DATE}"', "publication date disagrees")
+
+    def test_a_citation_date_after_the_changelog_is_refused(self) -> None:
         self.substitute(f'"{PUBLICATION_DATE}"', f'"{OTHER_DATE}"', "publication date disagrees")
 
     def test_a_missing_date_released_is_refused(self) -> None:
@@ -2626,15 +2686,15 @@ class CitationCanonicalByteProfile(unittest.TestCase):
         """The date is the one thing that legitimately moves at publication."""
         self.citation.write_bytes(
             self.original.replace(DATE_LINE.encode("ascii"),
-                                  f'date-released: "{OTHER_DATE}"'.encode("ascii")))
+                                  f'date-released: "{FAR_DATE}"'.encode("ascii")))
         text = self.changelog.read_text(encoding="utf-8")
         self.assertEqual(text.count(f"## 1.0.2 — {PUBLICATION_DATE}"), 1)
         self.changelog.write_text(text.replace(f"## 1.0.2 — {PUBLICATION_DATE}",
-                                               f"## 1.0.2 — {OTHER_DATE}"), encoding="utf-8")
+                                               f"## 1.0.2 — {FAR_DATE}"), encoding="utf-8")
         self.assert_accepted()
 
     def test_a_new_date_on_one_side_only_is_refused(self) -> None:
-        self.substitute(DATE_LINE, f'date-released: "{OTHER_DATE}"',
+        self.substitute(DATE_LINE, f'date-released: "{FAR_DATE}"',
                         "publication date disagrees")
 
 

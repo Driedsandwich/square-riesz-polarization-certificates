@@ -36,6 +36,7 @@ from support import REPO_ROOT, SCRIPTS  # noqa: E402
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import build_publication_attestation as attestation  # noqa: E402
 import build_release_assets as builder  # noqa: E402
 
 BUILDER = SCRIPTS / "build_release_assets.py"
@@ -1518,6 +1519,28 @@ class ArchiveSelfChecks(unittest.TestCase):
             with self.subTest(script=script):
                 self.assertEqual(len(result["stdout_tail"]), 1)
                 self.assertRegex(result["stdout_tail"][0], builder.SELF_CHECK_SUMMARY)
+
+    def test_the_attestation_pins_what_the_builder_writes(self) -> None:
+        """The generator's constants and shapes, against the record of a real build."""
+        commit = build_fixture_repository(self.repo)
+        self.assertEqual(run_builder(self.repo, self.out, target=commit).returncode,
+                         builder.EXIT_OK)
+        record = record_of(self.out)
+        semantics = record["generation_semantics"].replace(f"v{VERSION}/",
+                                                           f"v{attestation.VERSION}/")
+        self.assertEqual({**record, "generation_semantics": semantics},
+                         {**record, **attestation.RECORD_CONSTANTS})
+        for name, shape in attestation.RECORD_SHAPES.items():
+            with self.subTest(name=name):
+                self.assertIsNotNone(shape.fullmatch(record[name]), record[name])
+
+    def test_the_attestation_pins_what_the_self_checks_print(self) -> None:
+        for script, line in attestation.SELF_CHECK_LINES.items():
+            with self.subTest(script=script):
+                completed = subprocess.run([sys.executable, "-B", str(SCRIPTS / script)],
+                                           cwd=REPO_ROOT, capture_output=True, text=True)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                self.assertIsNotNone(line.fullmatch(completed.stdout.strip().splitlines()[-1]))
 
 
 if __name__ == "__main__":
