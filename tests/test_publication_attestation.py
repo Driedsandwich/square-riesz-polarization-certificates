@@ -293,7 +293,7 @@ def build_record() -> dict:
                     "check_release.py": {"exit_code": 0, "stdout_tail": [RELEASE_LINE]}},
             "not_present_in_archive": []},
         "expected_asset_sha256": ZIP_DIGEST,
-        "output_inventory": attestation.OUTPUT_INVENTORY,
+        "output_inventory": list(attestation.OUTPUT_INVENTORY),
         "github_writes": 0,
     }
 
