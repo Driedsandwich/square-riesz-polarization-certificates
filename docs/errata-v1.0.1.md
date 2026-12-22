@@ -29,12 +29,20 @@ potential: the exact rational value of the potential at the configuration's uppe
 witness point, presented as a decimal. In `v1.0.0` and `v1.0.1` that decimal was
 produced by rounding **to nearest** rather than outward. Whenever the first
 dropped digit was below 5, the published decimal came out *below* the exact
-value, and a number below the exact value is not an upper bound.
+value. The witness point certifies only that the minimum is at most the exact
+value, so it does not certify a smaller number as an upper bound.
 
 Recomputing all 44 rows in exact rational arithmetic from the published
 coordinates shows **18 of 44** rows were affected. In every affected
 row the published decimal was short by less than one unit in its last place, so
 the correction is `+1` in the final digit and nothing else.
+
+This says that the recorded witness points did not certify the 18 decimals. It
+does not say that the decimals were below the true minimum. For n=15 the old
+decimal is in fact an upper bound: exact rational arithmetic puts the potential
+at the point `(1, 0.4649058787163153)` of the unit square below it, by about
+5.5e-29. For the other 17 rows, whether the old decimal is an upper bound is not
+decided here.
 
 ## What was *not* wrong
 
@@ -47,11 +55,11 @@ the correction is `+1` in the final digit and nothing else.
 - The stored clean-room replay evidence is unchanged and still reproduces.
 
 Raising the published upper value widens the enclosure
-`[certified_lower_bound, rigorous_upper_witness]` by less than one unit in the
+`[certified_lower_bound, rigorous_upper_witness]` by exactly one unit in the
 last published place. Stated precisely: the correction **slightly weakens the
-tightness of the upper enclosure**, **restores its rigour** — the previous
-decimal was not an upper bound at all — and **leaves the lower-bound
-certificate unchanged**.
+tightness of the upper enclosure**, **restores its rigour** — the witness
+point did not certify the previous decimal as an upper bound — and **leaves the
+lower-bound certificate unchanged**.
 
 ## Affected configurations
 

@@ -8,7 +8,7 @@ What a user of the results or the scripts has to know. No configuration, certifi
 
 ### Results
 
-- The `rigorous_upper_witness` decimal of 18 of the 44 rows of `data/certified-results.csv` and `data/certified-results.json` is one unit larger in the last digit, and `interval_width` follows it. The earlier decimals had been rounded to nearest and lay below the exact value, so they were not upper bounds. If you copied these columns from v1.0.0 or v1.0.1, copy them again; `docs/errata-v1.0.1.md` lists the rows.
+- The `rigorous_upper_witness` decimal of 18 of the 44 rows of `data/certified-results.csv` and `data/certified-results.json` is one unit larger in the last digit, and `interval_width` follows it. The earlier decimals had been rounded to nearest and lay below the exact value at the recorded witness point, so that point did not certify them as upper bounds. If you copied these columns from v1.0.0 or v1.0.1, copy them again; `docs/errata-v1.0.1.md` lists the rows.
 - The `symmetry_or_family` text of `n=15` and `n=16` now states the exact symmetries of the published decimals. No number depends on it.
 
 ### Running the scripts

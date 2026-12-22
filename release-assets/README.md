@@ -14,9 +14,10 @@ if GitHub reports the `v1.0.2` Release as published and immutable with these
 assets attached, they are the assets for `v1.0.2`; otherwise the `v1.0.1` assets
 below remain the latest canonical ones.
 
-The distribution digests and sizes are recorded in GitHub's Release asset
-metadata, and can be confirmed by downloading the assets and checking the ZIP
-against its `.sha256` companion.
+The SHA-256 digest and the size of each of the two files are recorded in
+GitHub's Release asset metadata. To confirm them, download both files and compare
+the digest and the size of each with that metadata. Checking the ZIP against its
+`.sha256` companion shows only that the ZIP has the digest written there.
 They are deliberately not written here: this file is inside the archive it would
 be describing, so it cannot state that archive's digest.
 

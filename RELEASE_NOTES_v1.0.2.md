@@ -1,8 +1,9 @@
 # v1.0.2 release notes
 
-A corrective patch release. It repairs published decimal values that were not
-valid upper bounds, clarifies two pieces of descriptive prose, and strengthens
-the verification and integrity checking around the corpus.
+A corrective patch release. It repairs published decimal values that their
+witness points did not certify as upper bounds, clarifies two pieces of
+descriptive prose, and strengthens the verification and integrity checking
+around the corpus.
 
 ## Corrective patch boundary
 
@@ -20,14 +21,17 @@ touched.
 ## Upper-witness decimal corrections
 
 The published `rigorous_upper_witness` decimals had been rounded to nearest.
-Rounding a value that is meant to be an upper bound to nearest can move it
-*below* the quantity it is supposed to bound, and that is what had happened:
-for eighteen of the forty-four configurations the published decimal was smaller
-than the exact potential at that configuration's own upper witness point, so it
-was not an upper bound at all.
+What an upper witness point certifies is that the minimum is at most the exact
+potential at that point. Rounding that potential to nearest can move the decimal
+*below* it, and that is what had happened: for eighteen of the forty-four
+configurations the published decimal was smaller than the exact potential at
+that configuration's own upper witness point, so the point did not certify the
+decimal as an upper bound. `docs/errata-v1.0.1.md` says what is and is not known
+about those decimals.
 
 Those decimals are now rounded outward. Each correction is `+1` in the final
-published digit — the smallest possible change that restores the bound. The
+published digit — the smallest change at that precision that puts the decimal
+at or above the exact witness potential. The
 `interval_width` of the same rows follows from the corrected value and is
 recomputed accordingly.
 
@@ -141,19 +145,19 @@ beside the ZIP. It is not a release asset: it names the Git, Python and platform
 versions of the machine that ran the builder.
 
 **Delivery states.** The builder distinguishes a refusal from a durability
-question. Exit `2` means this run stopped before its publication commit point
-and published no output; a destination that was already there is left as it was.
-Exit `3` means the output was written but a later step failed, or that the tool
-could not determine whether it was written; it is not something to retry
-automatically, and the destination has to be checked by hand. Once the tag
+question. Exit `2` means this run published no output; a destination that was
+already there is left as it was. Exit `3` means that an error or an interruption
+occurred and that afterwards the destination exists, or that whether it exists
+could not be determined; it is not something to retry automatically, and the
+destination has to be checked by hand. Once the tag
 exists, a defect in the content or the digest is repaired by a new patch
 version, never by moving the tag.
 
 **The draft's contents are counted, not assumed.** The draft Release must carry
 exactly the two assets above before it is published.
 
-**Where the commit point actually is.** `os.rename` finishes inside the C call, and an interruption can arrive before the next Python
-statement records that it did. Wrapping the call alone is not enough: the
+**Where the commit point actually is.** `os.rename` finishes inside the C call,
+and an interruption can arrive before the next Python statement records that it did. Wrapping the call alone is not enough: the
 statement after the guard, and the success report after the helper returns, are
 both after the output exists. The transaction therefore runs from the syscall to
 the command's return, and the outcome is decided by inspecting the filesystem
@@ -168,7 +172,8 @@ that nothing was published when something may have been.
 
 **Where the digests live.** The distribution asset digests and sizes are
 recorded in GitHub's own Release asset metadata, which you can confirm by
-downloading the assets. They are not recorded in `PUBLICATION_STATUS.md`, and not in these notes: an archive's digest
+downloading the assets. They are not recorded in `PUBLICATION_STATUS.md`, and
+not in these notes: an archive's digest
 cannot be stated by a file inside that archive.
 
 **What is authoritative, and what is not.** GitHub's generated Release

@@ -12,7 +12,7 @@
   "internal_manifest": {
     "policy": "MANIFEST_POLICY.json",
     "entry_count": 568,
-    "sha256": "20cb67fd6ed91e22f2a591e987dd32f28dbb5d701e1d8c45d735285b44ef7cfc",
+    "sha256": "2dd0169bc288821d57f4538fd309854a312b4ab79bb65e401903994bcbfa2c5c",
     "note": "This file is outside the manifest policy, so recording the manifest digest here is not circular."
   },
   "local_candidate_replay": {
@@ -90,7 +90,7 @@
       "all GIT_CONFIG_*"
     ],
     "atomic_publication": "The ZIP, the checksum companion and build-record.json are produced in a staging directory beside the destination and published by a single rename of that directory, so --output-dir must not exist beforehand and either does not exist or holds all three files. Moving the files one at a time previously left a canonical-named ZIP behind when the second move failed.",
-    "expected_digest_gate": "--require-tag requires --expect-asset-sha256. The tagged build must reproduce the digest measured by a tagless build of the same commit, and the final record must show that the expected digest equals the digest produced. A pre-tag record carries null there.",
+    "expected_digest_gate": "--require-tag requires --expect-asset-sha256. The tagged build must reproduce the digest measured by a tagless build of the same commit, and the final record must show that the expected digest equals the digest produced. A build run without --expect-asset-sha256 records null there.",
     "build_record": {
       "path": "build-record.json in the output directory",
       "schema": "square-riesz-release-asset-build.v4",
@@ -107,8 +107,8 @@
     "builder_source_binding": "A release build is valid only when the executing script is byte-identical to scripts/build_release_assets.py inside the target commit. HEAD must be the target; the builder blob is read out of the raw target tree with a strict cat-file --batch, its bytes are hashed, the running file's bytes are hashed, and a mismatch is refused before any output exists. The running file is hashed again before the record is written. Measured counterexample: a target whose builder blob was different bytes from the script that ran produced exit 0 for the pre-tag build and the tagged build, because the record held a 40-hex blob id and a 64-hex file digest that were never required to describe the same bytes.",
     "exit_codes": {
       "0": "the output directory was published and its durability confirmed",
-      "2": "refused before the publication commit point; this run published no output directory, and one that was already there is left as it was",
-      "3": "the publishing rename succeeded and a later step failed, or whether it succeeded could not be determined. After a successful rename the output exists; whether its directory entry survives a power loss is unknown. This holds even when the inspection that would describe the output also fails: everything after the rename is caught as BaseException and reclassified, the inspection is a non-throwing best-effort helper, and an undetermined check is reported as unknown rather than as false. The command must not be re-run and the directory must not be uploaded automatically. Measured counterexamples: failing the parent fsync after the rename produced exit 2 and 'nothing published' over a complete three-file directory; failing the inspection as well produced the same wrong report a second time."
+      "2": "this run published no output directory: a precondition was refused, or an error occurred and the destination was afterwards found absent. A destination that was already there is left as it was.",
+      "3": "an error or an interruption occurred that was not a refusal, and afterwards the destination exists or whether it exists could not be determined. It is treated as published. After a successful rename the output exists; whether its directory entry survives a power loss is unknown. The inspection that describes the output is a non-throwing best-effort helper, and what it cannot determine is null in the Details of the message. The sentence before the Details is less careful: when the interruption was inside the publication transaction it says that the output directory EXISTS even if output_exists is null. The command must not be re-run and the directory must not be uploaded automatically. Measured counterexamples: failing the parent fsync after the rename produced exit 2 and 'nothing published' over a complete three-file directory; failing the inspection as well produced the same wrong report a second time."
     },
     "commit_point_boundary": "The publication transaction spans the os.rename call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled.",
     "renamed_directory_identity": "The staging directory's (st_dev, st_ino) is recorded before the rename and compared with the destination afterwards, so an interrupted publish can report whether the directory on disk is the staging directory that was moved. Where inode identity is not decisive the field is null and the classification stays conservative.",
@@ -126,7 +126,7 @@
   ],
   "candidate_scope_and_date": {
     "changed_paths": "The original v1.0.2 release-prep scope was a fixed, sorted set of fourteen paths compared by set equality; fixing only the count had accepted a package in which README.md was swapped for .github/workflows/smoke-test.yml. Later changes to the candidate are not part of that set; git records them.",
-    "candidate_date": "candidate_date_utc records the UTC day on which the substantive v1.0.2 release candidate and its full local audit were completed: 2026-08-08. It is a historical candidate-preparation date, not the publication date, and is not required to equal CITATION.cff date-released or the CHANGELOG release heading.",
+    "candidate_date": "candidate_date_utc is the UTC day on which the first v1.0.2 release candidate was prepared and checked locally: 2026-08-08. local_candidate_replay describes that candidate. The candidate was rebuilt on 2026-12-22, and internal_manifest and static_checks describe the rebuilt tree, which has fewer unit tests because the publication-attestation generator and its tests were removed. candidate_date_utc is not the publication date, and is not required to equal CITATION.cff date-released or the CHANGELOG release heading.",
     "publication_date": "CITATION.cff date-released and the single '## 1.0.2' CHANGELOG heading are release-date metadata. They must equal each other and the actual UTC date on which v1.0.2 is published."
   }
 }

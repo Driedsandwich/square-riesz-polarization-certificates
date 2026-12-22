@@ -117,7 +117,7 @@ def build_records() -> list[dict[str, str]]:
             raise GenerationError(f"n={n}: the witness value is below the certified lower bound")
         upper_text = round_up_to_places(exact, places)
         if parse_exact_decimal(upper_text) < exact:
-            raise GenerationError(f"n={n}: outward rounding did not produce an upper bound")
+            raise GenerationError(f"n={n}: outward rounding produced a decimal below the exact witness value")
 
         width_places = max(places, decimal_places(lower_text))
         width_text = format_exact_decimal(parse_exact_decimal(upper_text) - lower, width_places)
