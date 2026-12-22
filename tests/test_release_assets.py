@@ -58,9 +58,8 @@ FIXTURE_POLICY = {
 }
 
 # The archive runs its own self-checks, and the real repository ships two of
-# them. A fixture that omitted `check_release.py` produced a record the
-# attestation used to accept, so the fixture carries a stand-in rather than the
-# production CLI growing a test-only mode. It checks something real and cheap.
+# them. The builder requires both, so the fixture carries a stand-in rather than
+# the production CLI growing a test-only mode. It checks something real and cheap.
 CHECK_RELEASE_STANDIN = '''#!/usr/bin/env python3
 """Stand-in for the repository's release check, sized for a fixture archive."""
 import re
@@ -695,7 +694,7 @@ class PublicBuildRecordPrivacy(unittest.TestCase):
             self.assertTrue(record[key])
 
     def test_record_file_is_written_in_its_canonical_spelling(self) -> None:
-        """The attestation embeds the record and republishes this digest."""
+        """One record has one spelling, so its digest can be recomputed."""
         record = json.loads(self.raw)
         self.assertEqual(builder.canonical_record_bytes(record),
                          (self.out / RECORD).read_bytes())
@@ -784,18 +783,20 @@ class ReleaseDocumentWording(unittest.TestCase):
                 self.assertNotIn("immutable GitHub Release body", text)
                 self.assertNotIn("immutable Release body", text)
 
-    def test_documents_name_the_three_assets(self) -> None:
+    def test_documents_name_the_two_assets_and_no_third(self) -> None:
         for relative in ("PUBLICATION_STATUS.md", "release-assets/README.md",
                          "RELEASE_NOTES_v1.0.2.md", "PUBLICATION_AUDIT.json"):
             with self.subTest(document=relative):
-                self.assertIn("publication-attestation.json", self.read(relative))
+                names = set(re.findall(r"square-riesz-polarization-certificates-v1\.0\.2\.[a-z0-9.-]*[a-z0-9]",
+                                       self.read(relative)))
+                self.assertEqual(names, {"square-riesz-polarization-certificates-v1.0.2.zip",
+                                         "square-riesz-polarization-certificates-v1.0.2.zip.sha256"})
 
     def test_publication_audit_is_a_static_candidate_audit(self) -> None:
         audit = json.loads((REPO_ROOT / "PUBLICATION_AUDIT.json").read_text(encoding="utf-8"))
         self.assertEqual(audit["audit_type"], "static_release_candidate")
         self.assertEqual(audit["release_version"], VERSION)
-        self.assertFalse(audit["dynamic_publication_attestation"]["embedded_in_source_tree"])
-        for absent in ("merge_commit", "tag_target", "release_id", "asset_sha256", "audit_run_id"):
+        for absent in ("dynamic_publication_attestation", "publication_attestation_generator", "merge_commit", "tag_target", "release_id", "asset_sha256", "audit_run_id"):
             with self.subTest(field=absent):
                 self.assertNotIn(absent, audit)
 
@@ -821,8 +822,7 @@ class BuilderSourceBinding(unittest.TestCase):
 
     Measured on an earlier builder: a target commit carrying different
     ``scripts/build_release_assets.py`` bytes than the script that executed
-    produced exit 0 for the pre-tag build, the tagged build and the publication
-    attestation. The record held a 40-hex blob id and a 64-hex file digest,
+    produced exit 0 for the pre-tag build and the tagged build. The record held a 40-hex blob id and a 64-hex file digest,
     which cannot be pasted into each other's slot -- a type rule, not a binding.
     """
 
@@ -949,8 +949,8 @@ class TaggedBuildRequiresTheExpectedDigest(unittest.TestCase):
 
     Measured on an earlier builder: a build with ``--require-tag v1.0.2`` and no
     ``--expect-asset-sha256`` produced a record with
-    ``expected_asset_sha256: null`` and the attestation accepted it, so the
-    final asset never showed that the pre-tag gate had been used.
+    ``expected_asset_sha256: null``, so nothing showed that the pre-tag gate had
+    been used.
     """
 
     def setUp(self) -> None:
@@ -1468,8 +1468,7 @@ class ArchiveSelfChecks(unittest.TestCase):
         """Every shipped self-check is mandatory.
 
         This test used to assert the opposite: an archive without
-        ``check_release.py`` was built, the gap recorded, and the refusal left to
-        the attestation, by which time the ZIP sat in the output directory.
+        ``check_release.py`` was built and the gap only recorded.
         """
         commit = build_fixture_repository(self.repo, check_release=None)
         completed = run_builder(self.repo, self.out, target=commit)

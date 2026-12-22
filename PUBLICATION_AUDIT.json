@@ -4,7 +4,7 @@
   "audit_type": "static_release_candidate",
   "status": "PASS_LOCAL_CANDIDATE_NOT_PUBLICATION_ATTESTATION",
   "what_this_file_is": "A record of what could be checked about this release candidate before the commit containing this file existed. It is not evidence that anything was published.",
-  "what_this_file_cannot_contain": "The final merge commit, the tag target, the post-merge CI run identifiers, the release artifact digest, the Release and asset identifiers, and the canonical ZIP digest. Each of those comes into existence after the commit that would have to carry it, and writing a CI result into a commit changes that commit and invalidates the record. They are attested by a separate publication-attestation asset uploaded to the draft Release before publication, not by this file and not by the release notes.",
+  "what_this_file_cannot_contain": "The final merge commit, the tag target, the post-merge CI run identifiers, the release artifact digest, the Release and asset identifiers, and the canonical ZIP digest. Each of those comes into existence after the commit that would have to carry it, and writing a CI result into a commit changes that commit and invalidates the record. They are read from GitHub, from the tag, the workflow runs and the Release with its asset digests, not from this file and not from the release notes.",
   "candidate_date_utc": "2026-08-08",
   "candidate_base_commit": "2adfffb7dc68f40ea52fd1ed78bc2f11a46de78b",
   "frozen_anchor_commit": "d92992101ca45a5cd755b8d962652ab7e4329973",
@@ -12,7 +12,7 @@
   "internal_manifest": {
     "policy": "MANIFEST_POLICY.json",
     "entry_count": 568,
-    "sha256": "09125bc8a0a985c93e8ce33bb91eb570146f4c0f02726f9aaf74cb39a4e9d3e6",
+    "sha256": "2dd0169bc288821d57f4538fd309854a312b4ab79bb65e401903994bcbfa2c5c",
     "note": "This file is outside the manifest policy, so recording the manifest digest here is not circular."
   },
   "local_candidate_replay": {
@@ -35,7 +35,7 @@
     "upper_witness_rows_at_or_above_exact": 44,
     "manifest_missing": 0,
     "manifest_bad_hash": 0,
-    "unit_tests": 470
+    "unit_tests": 375
   },
   "changes_from_v1.0.1": {
     "fixed_configurations_changed": false,
@@ -47,38 +47,6 @@
     "interval_width_corrections": 18,
     "provenance_text_corrections": 2,
     "derivation": "Diff of data/certified-results.json at v1.0.1 against this tree: 44 configurations with an identical key set; rigorous_upper_witness and interval_width differ on exactly n = 8, 15, 18, 19, 20, 24, 26, 27, 29, 30, 32, 35, 36, 39, 43, 45, 46, 47; symmetry_or_family differs on n = 15 and n = 16; certified_lower_bound differs nowhere. Each of the 18 corrections is exactly +1 in the final published digit."
-  },
-  "dynamic_publication_attestation": {
-    "location": "release asset square-riesz-polarization-certificates-v1.0.2.publication-attestation.json, uploaded to the draft Release before publication",
-    "generator": "scripts/build_publication_attestation.py",
-    "embedded_in_source_tree": false,
-    "not_the_release_body": "GitHub's immutable releases protect the tag and the release assets. GitHub's documentation states that once immutable releases are enabled you can only edit the title and release notes after a release is published, so a record kept in the release body stays editable and cannot be the integrity authority.",
-    "reason": "The final merge commit, the post-merge CI runs and the asset facts do not exist before the release commit and cannot be self-attested by that same commit.",
-    "fields_recorded_there": [
-      "final merge commit and tree",
-      "tag target",
-      "repository full name, draft release id, draft tag name and draft state",
-      "post-merge smoke-test and full-certificate-replay run identifiers, with each run's workflow name, triggering event, head branch and head SHA",
-      "full-replay artifact identifier, name, parent run, expiry and digest",
-      "replay validator counters against the merge commit with a clean source",
-      "the builder's complete build record, including the builder source binding and the pre-tag expected-digest gate",
-      "canonical ZIP digest and size, and each asset's name and parent release id",
-      "checksum sidecar digest",
-      "draft asset re-download verification",
-      "the draft Release's exact asset inventory measured immediately before this document was uploaded"
-    ],
-    "not_recordable_even_there": "The attestation asset's own GitHub asset id and its own digest, which do not exist until it is uploaded, and the post-publication immutable read-back. Those are carried by GitHub's generated release attestation, which binds the tag, the commit and all three assets, and by the external execution evidence.",
-    "release_assets": {
-      "distribution": [
-        "square-riesz-polarization-certificates-v1.0.2.zip",
-        "square-riesz-polarization-certificates-v1.0.2.zip.sha256"
-      ],
-      "auxiliary_integrity": [
-        "square-riesz-polarization-certificates-v1.0.2.publication-attestation.json"
-      ]
-    },
-    "build_record_embedded": true,
-    "build_record_preimage": "The strictly validated build record is embedded whole under canonical_assets.build_record, and build_record_sha256 is the SHA-256 of json.dumps(build_record, indent=2, sort_keys=True) + \"\\n\" encoded UTF-8, so a reader of the Release can recompute the published digest from the object published beside it. The record file must already be in that canonical spelling or the generator refuses."
   },
   "canonical_asset_builder": {
     "path": "scripts/build_release_assets.py",
@@ -96,7 +64,7 @@
       "non-empty .git/info/attributes refused"
     ],
     "transactional": "Everything is produced in a private staging directory and moved to the destination only after every check passes, so a refused build leaves no canonical-named ZIP or checksum companion behind.",
-    "public_record_redaction": "The recorded build command carries <REPOSITORY> and <OUTPUT_ZIP> instead of local paths, because it is destined for a published attestation.",
+    "public_record_redaction": "The recorded build command carries <REPOSITORY> and <OUTPUT_ZIP> instead of local paths. The record also names the Git, Python and platform versions of the machine that ran the builder; it is a local file, not a release asset.",
     "determinism_boundary": "Byte-identical rebuilds are asserted for repeated builds of the same commit with the same git version on the same platform, with the subprocess environment constructed from an allow-list and TZ=UTC and LC_ALL=C fixed. TZ matters: git archive writes DOS member timestamps in local time, and an inherited timezone produced a different digest from the same commit. Cross-platform and cross-git-version reproducibility is not claimed.",
     "target_sensitivity": "git archive writes the source commit id into the archive, so two commits with byte-identical trees produce different ZIP digests. The tag ruleset forbids moving a v* tag, so the target is fixed at tag creation.",
     "environment_fixed": [
@@ -122,28 +90,32 @@
       "all GIT_CONFIG_*"
     ],
     "atomic_publication": "The ZIP, the checksum companion and build-record.json are produced in a staging directory beside the destination and published by a single rename of that directory, so --output-dir must not exist beforehand and either does not exist or holds all three files. Moving the files one at a time previously left a canonical-named ZIP behind when the second move failed.",
-    "expected_digest_gate": "--require-tag requires --expect-asset-sha256. The tagged build must reproduce the digest measured by a tagless build of the same commit, and the final record must show that the expected digest equals the digest produced. A pre-tag record may carry null; the attestation refuses one. Measured counterexample: a tagged build with no expected digest recorded expected_asset_sha256: null and the attestation accepted it, so the published asset never showed that the gate had been used.",
+    "expected_digest_gate": "--require-tag requires --expect-asset-sha256. The tagged build must reproduce the digest measured by a tagless build of the same commit, and the final record must show that the expected digest equals the digest produced. A build run without --expect-asset-sha256 records null there.",
     "build_record": {
       "path": "build-record.json in the output directory",
       "schema": "square-riesz-release-asset-build.v4",
-      "note": "The attestation generator reads this file directly rather than accepting a retyped copy of the builder command, validates every top-level and nested field against an exact schema, and embeds the whole record in the published asset.",
+      "note": "Written beside the ZIP by the builder. It is not a release asset of v1.0.2.",
       "added_in_v4": [
         "head_commit, required to equal target_commit",
         "builder_script_blob_oid and builder_script_mode",
         "builder_script_target_sha256 and builder_script_executed_sha256",
         "builder_script_matches_target",
-        "output_inventory, the exact three published file names"
+        "output_inventory, the exact three file names in the output directory"
       ],
-      "archive_command_source": "derived from the argv that actually ran, with the repository path and the output path replaced, so the published command cannot drift from the executed one"
+      "archive_command_source": "derived from the argv that actually ran, with the repository path and the output path replaced, so the recorded command cannot drift from the executed one"
     },
-    "builder_source_binding": "A release build is valid only when the executing script is byte-identical to scripts/build_release_assets.py inside the target commit. HEAD must be the target; the builder blob is read out of the raw target tree with a strict cat-file --batch, its bytes are hashed, the running file's bytes are hashed, and a mismatch is refused before any output exists. The running file is hashed again before the record is written. Measured counterexample: a target whose builder blob was different bytes from the script that ran produced exit 0 for the pre-tag build, the tagged build and the publication attestation, because the record held a 40-hex blob id and a 64-hex file digest that were never required to describe the same bytes.",
+    "builder_source_binding": "A release build is valid only when the executing script is byte-identical to scripts/build_release_assets.py inside the target commit. HEAD must be the target; the builder blob is read out of the raw target tree with a strict cat-file --batch, its bytes are hashed, the running file's bytes are hashed, and a mismatch is refused before any output exists. The running file is hashed again before the record is written. Measured counterexample: a target whose builder blob was different bytes from the script that ran produced exit 0 for the pre-tag build and the tagged build, because the record held a 40-hex blob id and a 64-hex file digest that were never required to describe the same bytes.",
     "exit_codes": {
       "0": "the output directory was published and its durability confirmed",
-      "2": "refused before the publication commit point; no output directory exists",
-      "3": "the publishing rename succeeded and a later step failed. The output exists; whether its directory entry survives a power loss is unknown. This holds even when the inspection that would describe the output also fails: everything after the rename is caught as BaseException and reclassified, the inspection is a non-throwing best-effort helper, and an undetermined check is reported as unknown rather than as false. The command must not be re-run and the directory must not be uploaded automatically. Measured counterexamples: failing the parent fsync after the rename produced exit 2 and 'nothing published' over a complete three-file directory; failing the inspection as well produced the same wrong report a second time."
+      "2": "this run published no output directory: a precondition was refused, or an error occurred and the destination was afterwards found absent. A destination that was already there is left as it was.",
+      "3": "an error or an interruption occurred that was not a refusal, and afterwards the destination exists or whether it exists could not be determined. It is treated as published. After a successful rename the output exists; whether its directory entry survives a power loss is unknown. The inspection that describes the output is a non-throwing best-effort helper, and what it cannot determine is null in the Details of the message. The sentence before the Details is less careful: when the interruption was inside the publication transaction it says that the output directory EXISTS even if output_exists is null. The command must not be re-run and the directory must not be uploaded automatically. Measured counterexamples: failing the parent fsync after the rename produced exit 2 and 'nothing published' over a complete three-file directory; failing the inspection as well produced the same wrong report a second time."
     },
-    "commit_point_boundary": "The publication transaction spans the os.rename / os.replace call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled.",
-    "renamed_directory_identity": "The staging directory's (st_dev, st_ino) is recorded before the rename and compared with the destination afterwards, so an interrupted publish can report whether the directory on disk is the staging directory that was moved. Where inode identity is not decisive the field is null and the classification stays conservative."
+    "commit_point_boundary": "The publication transaction spans the os.rename call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled.",
+    "renamed_directory_identity": "The staging directory's (st_dev, st_ino) is recorded before the rename and compared with the destination afterwards, so an interrupted publish can report whether the directory on disk is the staging directory that was moved. Where inode identity is not decisive the field is null and the classification stays conservative.",
+    "release_assets": [
+      "square-riesz-polarization-certificates-v1.0.2.zip",
+      "square-riesz-polarization-certificates-v1.0.2.zip.sha256"
+    ]
   },
   "repository_url": "https://github.com/Driedsandwich/square-riesz-polarization-certificates",
   "excluded_from_internal_manifest": [
@@ -152,28 +124,9 @@
     "human-facing documentation",
     "GitHub automation"
   ],
-  "publication_attestation_generator": {
-    "path": "scripts/build_publication_attestation.py",
-    "tests": "tests/test_publication_attestation.py",
-    "output_asset": "square-riesz-polarization-certificates-v1.0.2.publication-attestation.json",
-    "inputs": [
-      "measured GitHub and CI facts",
-      "the builder's build-record.json"
-    ],
-    "status_emitted": "PRE_PUBLICATION_DISTRIBUTION_ASSETS_VERIFIED",
-    "note": "Binds the build record to the merge commit, tree and asset digests; requires the project's own counts (88 replay records, run attempt 1, distinct run and asset ids) and the fixed historical tag targets; parses timestamps as real calendar dates, round-trips them, and requires the build to precede the attestation; rebuilds the checksum companion bytes and compares them; takes every builder fact from the record rather than from a hand-written file. It measures nothing itself and cannot describe its own upload.",
-    "record_contract": "The build record is validated as a whole document: every top-level key and every key of every nested block is named, unknown keys are refused, a boolean in a count slot is refused, a float is refused and 1e999 is refused as a non-finite number. The archive command must be the exact expected argv rather than merely containing git, archive and --format=zip. Both archive self-checks must be present and have exited 0 and not_present_in_archive must be empty; a fixture record in which check_release.py had never run was previously accepted.",
-    "release_relations": "The measured facts must be internally consistent so that an API answer from another release or another run cannot be mixed in: the repository full name, the draft's tag name and draft state, each CI run's workflow name, event, head branch and head SHA, the replay artifact's name, parent run and expiry, and each asset's canonical name and parent release id.",
-    "exit_codes": {
-      "0": "the asset was written and its durability confirmed",
-      "2": "refused before os.replace; no asset exists",
-      "3": "os.replace succeeded and a later step failed. The asset exists; its durability is unknown. This holds even when the read-back that would describe it also fails, in which case the report says the file exists and that verification was unavailable. Measured counterexamples: a failing directory fsync produced exit 2 and 'nothing published' over a complete 4,626-byte asset; adding a failing read-back produced the same wrong report over a complete 9,414-byte asset."
-    },
-    "draft_asset_inventory": "The draft Release's exact asset inventory before this document is uploaded is a measured input: count 2, the ZIP and its checksum companion in canonical order, the two recorded asset ids, no duplicates, and the attestation's own name absent. The inventory after the upload -- exactly those two plus this file -- cannot be recorded here, because a file cannot describe its own upload; it belongs to the external execution evidence and to GitHub's generated Release attestation.",
-    "commit_point_boundary": "The publication transaction spans the os.rename / os.replace call, the statement that records it, the durability fsync and the return, and in the CLI it spans the call into the builder, the success report and the return. Guarding only the syscall left the next statement and the success report outside every handler: measured with KeyboardInterrupt, SystemExit and a custom BaseException, the first produced exit 2 and 'nothing published' over a complete output, the second escaped as a traceback. Failures are classified by observing the destination, never by a flag; only a definite absence permits reporting one. SIGKILL, process crash and power loss remain uncatchable and are not claimed to be handled."
-  },
   "candidate_scope_and_date": {
-    "changed_paths": "The release boundary is a fixed, sorted set of fourteen paths compared by set equality. Fixing only the count accepted a package in which README.md had been swapped for .github/workflows/smoke-test.yml.",
-    "candidate_date": "The candidate date is parsed as a calendar day, round-tripped, and required to be identical in CITATION.cff, the single '## 1.0.2' CHANGELOG heading and candidate_date_utc here, each read exactly once. A shape-only check accepted 2026-99-99 and a real but disagreeing date. The finalizer also requires that day to be the day it runs; the package verifier does not compare against today, so an archived package still verifies later."
+    "changed_paths": "The original v1.0.2 release-prep scope was a fixed, sorted set of fourteen paths compared by set equality; fixing only the count had accepted a package in which README.md was swapped for .github/workflows/smoke-test.yml. Later changes to the candidate are not part of that set; git records them.",
+    "candidate_date": "candidate_date_utc is the UTC day on which the first v1.0.2 release candidate was prepared and checked locally: 2026-08-08. local_candidate_replay describes that candidate. The candidate was rebuilt on 2026-12-22, and internal_manifest and static_checks describe the rebuilt tree, which has fewer unit tests because the publication-attestation generator and its tests were removed. candidate_date_utc is not the publication date, and is not required to equal CITATION.cff date-released or the CHANGELOG release heading.",
+    "publication_date": "CITATION.cff date-released and the single '## 1.0.2' CHANGELOG heading are release-date metadata. They must equal each other and the actual UTC date on which v1.0.2 is published."
   }
 }

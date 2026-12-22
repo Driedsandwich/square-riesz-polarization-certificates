@@ -40,8 +40,8 @@ def n15_exact() -> Fraction:
 
 
 class ExactWitnessArithmetic(unittest.TestCase):
-    def test_v101_value_for_n15_is_not_an_upper_bound(self) -> None:
-        """Requirement 1: the old n=15 decimal must be rejected."""
+    def test_v101_value_for_n15_is_below_the_exact_witness_value(self) -> None:
+        """Requirement 1: the old n=15 decimal is below the exact value at the witness point."""
         exact = n15_exact()
         self.assertLess(
             parse_exact_decimal(N15_PUBLISHED_V101),

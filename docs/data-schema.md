@@ -69,9 +69,9 @@ be needed depends on the value. The positivity precondition is checked with an
 explicit `raise`, not an `assert`, so it still holds under `python -O`.
 
 Rounding to nearest is **not** acceptable here: whenever the first dropped digit
-is below 5 it produces a decimal below the exact value, which is then not an
-upper bound at all. That is what happened in v1.0.0 and v1.0.1, in 18 of the 44
-rows — see [errata-v1.0.1.md](errata-v1.0.1.md).
+is below 5 it produces a decimal below the exact value, which `p*` then does not
+certify as an upper bound. That is what happened in v1.0.0 and v1.0.1, in 18 of
+the 44 rows — see [errata-v1.0.1.md](errata-v1.0.1.md).
 
 The certifiers' own standard output was not corrected and still rounds to
 nearest: the `witness_value_upper_bound_decimal` line (or its equivalent) and
@@ -90,7 +90,7 @@ A single fixed width for all 44 rows was considered and rejected. The published
 decimals are already correct to their stated precision for 26 of the 44 rows,
 and imposing one width would rewrite every row of a released dataset in order to
 fix eighteen last digits. Preserving each row's precision keeps the correction
-auditable: every changed digit is a digit that was wrong.
+auditable: every changed digit is a digit that had been rounded the wrong way.
 
 Whatever `d` is, the rounding direction is the same for every row — always
 outward. `scripts/audit_upper_witness.py` recomputes each row from the published

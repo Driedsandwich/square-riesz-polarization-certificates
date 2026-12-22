@@ -1,8 +1,9 @@
 # v1.0.2 release notes
 
-A corrective patch release. It repairs published decimal values that were not
-valid upper bounds, clarifies two pieces of descriptive prose, and strengthens
-the verification and integrity checking around the corpus.
+A corrective patch release. It repairs published decimal values that their
+witness points did not certify as upper bounds, clarifies two pieces of
+descriptive prose, and strengthens the verification and integrity checking
+around the corpus.
 
 ## Corrective patch boundary
 
@@ -20,14 +21,17 @@ touched.
 ## Upper-witness decimal corrections
 
 The published `rigorous_upper_witness` decimals had been rounded to nearest.
-Rounding a value that is meant to be an upper bound to nearest can move it
-*below* the quantity it is supposed to bound, and that is what had happened:
-for eighteen of the forty-four configurations the published decimal was smaller
-than the exact potential at that configuration's own upper witness point, so it
-was not an upper bound at all.
+What an upper witness point certifies is that the minimum is at most the exact
+potential at that point. Rounding that potential to nearest can move the decimal
+*below* it, and that is what had happened: for eighteen of the forty-four
+configurations the published decimal was smaller than the exact potential at
+that configuration's own upper witness point, so the point did not certify the
+decimal as an upper bound. `docs/errata-v1.0.1.md` says what is and is not known
+about those decimals.
 
 Those decimals are now rounded outward. Each correction is `+1` in the final
-published digit — the smallest possible change that restores the bound. The
+published digit — the smallest change at that precision that puts the decimal
+at or above the exact witness potential. The
 `interval_width` of the same rows follows from the corrected value and is
 recomputed accordingly.
 
@@ -46,8 +50,8 @@ exact value. They were not produced by an outward-rounding procedure.
 
 ## Provenance wording corrections
 
-The descriptive `symmetry_or_family` field of two configurations claimed exact
-symmetries that the published finite decimals do not have. That field is
+The descriptive `symmetry_or_family` field of two configurations, n=15 and n=16,
+did not match the exact symmetries of the published finite decimals. That field is
 non-normative provenance prose; no bound depends on it, and no number changes
 as a result of this correction. The exact invariance of every configuration
 under the eight symmetries of the square is now computable directly with
@@ -74,8 +78,16 @@ correction above, because they are defects of different kinds.
 - Every upper witness point is checked to lie in the unit square.
 - Replay output is re-derived from its own files, including per-record script
   digests and recomputed aggregates.
+- Verification gates found weak by two independent reviews in October 2026
+  were closed, merged at `4a8eb084eafb099952b3b9efb799e1208e74302e`: the
+  release check inspects every stored replay record, `--expect-all` requires
+  all 88 verifiers to certify, the proof counters must describe one bisection
+  tree, and the asset builder requires both archive self-checks.
+- The frozen certifiers are unchanged; three findings that would require
+  changing them are recorded as proposals in
+  `docs/certifier-change-proposals.md`.
 
-`CHANGELOG.md` carries the itemised list.
+`CHANGELOG.md` lists what a user has to do differently.
 
 ## Mathematical and claim boundary
 
@@ -100,13 +112,11 @@ replay is a precondition of the release, not a post-hoc check.
 
 ## Canonical assets
 
-This release carries three assets: two canonical distribution assets and one
-auxiliary publication-integrity asset.
+This release carries two canonical distribution assets.
 
 ```text
-square-riesz-polarization-certificates-v1.0.2.zip                             distribution
-square-riesz-polarization-certificates-v1.0.2.zip.sha256                      distribution
-square-riesz-polarization-certificates-v1.0.2.publication-attestation.json    publication integrity
+square-riesz-polarization-certificates-v1.0.2.zip
+square-riesz-polarization-certificates-v1.0.2.zip.sha256
 ```
 
 The `.sha256` companion records the canonical ZIP digest. GitHub's
@@ -114,9 +124,9 @@ automatically generated "Source code" archives are convenience downloads and
 are not the canonical deterministic release assets.
 
 The ZIP is produced by `scripts/build_release_assets.py` from the exact tag
-target. The attestation asset is produced by
-`scripts/build_publication_attestation.py` from facts measured during the
-release, and is uploaded to the draft Release before publication.
+target, uploaded to a draft Release, and downloaded again and checked before
+publication. A publication attestation, a third asset recording the commit, the
+CI runs and the digests, is postponed to a later version.
 
 **Which builder counts.** A release build is valid only when the script that
 executes is byte-identical to `scripts/build_release_assets.py` inside the exact
@@ -130,33 +140,24 @@ it is created, so the final tagged build is required to reproduce a digest
 measured by an earlier build of the same commit made without the tag. A tagged
 build with no expected digest is refused.
 
-**The build record travels with the attestation.** The machine-written
-`build-record.json` is embedded whole in the attestation asset, and the
-`build_record_sha256` published alongside it is recomputable from that embedded
-object. A reader of the Release can therefore check the digest against its
-preimage without access to the build machine.
+**The build record stays local.** The builder also writes `build-record.json`
+beside the ZIP. It is not a release asset: it names the Git, Python and platform
+versions of the machine that ran the builder.
 
-**Delivery states.** Both generators distinguish a refusal from a durability
-question. Exit `2` means the tool stopped before its publication commit point
-and no output exists. Exit `3` means the output exists but its durability has
-not been confirmed; it is not a failure to publish, and it is not something to
-retry automatically. Exit `3` holds even when the check that would describe the
-output also fails — in that case the tool says the output exists and that its
-completeness could not be verified, which is a weaker claim than "incomplete"
-and a different claim from "absent". Once the tag exists, a defect in the
-content or the digest is repaired by a new patch version, never by moving the
-tag.
+**Delivery states.** The builder distinguishes a refusal from a durability
+question. Exit `2` means this run published no output; a destination that was
+already there is left as it was. Exit `3` means that an error or an interruption
+occurred and that afterwards the destination exists, or that whether it exists
+could not be determined; it is not something to retry automatically, and the
+destination has to be checked by hand. Once the tag
+exists, a defect in the content or the digest is repaired by a new patch
+version, never by moving the tag.
 
-**The draft's contents are counted, not assumed.** Before the attestation is
-generated the draft Release must carry exactly the two distribution assets, and
-after the attestation is uploaded exactly those two plus the attestation. The
-first inventory is an input the generator checks; the second cannot be, because
-a file cannot describe its own upload, so it is carried by the external
-execution evidence and by GitHub's generated Release attestation.
+**The draft's contents are counted, not assumed.** The draft Release must carry
+exactly the two assets above before it is published.
 
-**Where the commit point actually is.** `os.rename` and `os.replace` finish
-inside the C call, and an interruption can arrive before the next Python
-statement records that they did. Wrapping the call alone is not enough: the
+**Where the commit point actually is.** `os.rename` finishes inside the C call,
+and an interruption can arrive before the next Python statement records that it did. Wrapping the call alone is not enough: the
 statement after the guard, and the success report after the helper returns, are
 both after the output exists. The transaction therefore runs from the syscall to
 the command's return, and the outcome is decided by inspecting the filesystem
@@ -164,19 +165,19 @@ rather than by a flag that may never have been set: only a definite absence is
 reported as an absence, and an inspection that cannot answer is treated as
 published.
 
-**What is not claimed.** These tools are not interruption-proof. `SIGKILL`, a
+**What is not claimed.** The builder is not interruption-proof. `SIGKILL`, a
 process crash and a loss of power cannot be caught by any handler, and no code
 here pretends otherwise. What is bounded is the *reporting*: no path prints
 that nothing was published when something may have been.
 
 **Where the digests live.** The distribution asset digests and sizes are
-recorded in the publication-attestation asset and in GitHub's own Release asset
-metadata, which you can confirm by downloading the assets. They are not
-recorded in `PUBLICATION_STATUS.md`, and not in these notes: an archive's digest
+recorded in GitHub's own Release asset metadata, which you can confirm by
+downloading the assets. They are not recorded in `PUBLICATION_STATUS.md`, and
+not in these notes: an archive's digest
 cannot be stated by a file inside that archive.
 
 **What is authoritative, and what is not.** GitHub's generated Release
-attestation binds the tag, the release commit and all three assets, and the
+attestation binds the tag, the release commit and both assets, and the
 release assets are what immutability protects. The release title and these notes
 remain editable after publication, so they are human-readable description and
 carry no integrity authority.

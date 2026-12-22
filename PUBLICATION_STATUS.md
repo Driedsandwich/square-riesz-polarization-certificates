@@ -17,27 +17,26 @@ The rule, which holds both before and after that Release is created:
 
 Resolve it against the GitHub Release page or API, not against this file.
 
-- Intended release assets — two canonical distribution assets and one auxiliary
-  publication-integrity asset:
+- Intended release assets — two canonical distribution assets:
   - `square-riesz-polarization-certificates-v1.0.2.zip`
   - `square-riesz-polarization-certificates-v1.0.2.zip.sha256`
-  - `square-riesz-polarization-certificates-v1.0.2.publication-attestation.json`
-- Authority for the final asset digests and sizes: the publication-attestation
-  asset and GitHub's own Release asset metadata, confirmed by downloading the
-  assets. They are deliberately not recorded in this file, because a file inside
-  the release tree cannot state the digest of an archive built from the commit
-  that contains it.
+- Authority for the final asset digests and sizes: GitHub's own Release asset
+  metadata, confirmed by downloading the assets. They are deliberately not
+  recorded in this file, because a file inside the release tree cannot state the
+  digest of an archive built from the commit that contains it.
 - The release title and notes are **not** authoritative. GitHub's immutable
   releases protect the tag and the assets; its documentation states that once
   immutable releases are enabled, only the title and release notes can be edited
-  after publication. Integrity records therefore live in an asset, and GitHub's
-  generated Release attestation binds the tag, the commit and all three assets.
+  after publication. The checksum therefore lives in an asset, and GitHub's
+  generated Release attestation binds the tag, the commit and both assets.
 - The `v1.0.0` and `v1.0.1` tags, Releases and assets are unchanged by
   `v1.0.2`.
 
-The corrections carried by `v1.0.2` are implemented on `main` at merge commit
-`2adfffb7dc68f40ea52fd1ed78bc2f11a46de78b`; `docs/errata-v1.0.1.md` describes
-them.
+The arithmetic and provenance corrections carried by `v1.0.2` are implemented
+on `main` at merge commit `2adfffb7dc68f40ea52fd1ed78bc2f11a46de78b`;
+`docs/errata-v1.0.1.md` describes them. The verification-gate fixes that
+`v1.0.2` also carries were merged at
+`4a8eb084eafb099952b3b9efb799e1208e74302e` (pull request #14).
 
 ## The v1.0.1 Release
 

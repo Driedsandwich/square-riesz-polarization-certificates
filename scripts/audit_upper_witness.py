@@ -10,8 +10,9 @@ exactly, from the published finite-decimal coordinates in
 certifier sources, and compares it with the decimal published in
 ``data/certified-results.csv``.
 
-A published decimal that is strictly below the exact potential is not a valid
-upper bound, so any BELOW_EXACT row makes this program exit non-zero.
+The witness point certifies only that the minimum is at most the exact potential,
+so it does not certify a smaller published decimal as an upper bound. Any
+BELOW_EXACT row makes this program exit non-zero.
 
 Dependencies: Python 3 standard library only.
 """
@@ -55,7 +56,7 @@ def audit_one(n: int, row: dict[str, str]) -> dict[str, object]:
         witnesses[method] = facts.witness
     if witnesses["spectral"] != witnesses["componentwise"]:
         raise SystemExit(f"n={n}: the two certifiers use different witness points")
-    # An upper bound for the minimum over [0,1]^2 requires a point of [0,1]^2.
+    # The potential at a point of [0,1]^2 is at least the minimum over [0,1]^2.
     witness = validate_witness_point(witnesses["spectral"], coordinates, f"n={n}")
 
     exact = exact_potential(coordinates, witness)
@@ -149,7 +150,7 @@ def main() -> int:
         f"interval_widths_needing_correction={len(width_changed)}"
     )
     if below:
-        print(f"BELOW_EXACT (published decimal is not an upper bound): {below}")
+        print(f"BELOW_EXACT (the witness point does not certify the published decimal as an upper bound): {below}")
     if changed:
         print(f"rows whose upper witness decimal changes: {changed}")
     return 1 if below else 0

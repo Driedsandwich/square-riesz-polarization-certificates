@@ -35,8 +35,8 @@ output directory either does not exist or is complete.
 
 **The script that runs is part of the output too.** A build was measured in
 which the ``scripts/build_release_assets.py`` blob inside the target commit was
-different bytes from the script that actually executed, and the build, the
-record and the publication attestation all reported success. Recording two
+different bytes from the script that actually executed, and the build and the
+record both reported success. Recording two
 identifiers of different lengths keeps them from being pasted into each other's
 slot; it does not bind them to the same file. The executed script's bytes are
 now hashed and required to equal the target blob's bytes before any output is
@@ -73,8 +73,7 @@ RECORD_SCHEMA = "square-riesz-release-asset-build.v4"
 BUILDER_PATH_IN_TREE = "scripts/build_release_assets.py"
 # Every self-check the archive ships must be present and must pass. Only
 # verify_manifest.py used to be mandatory: an archive without check_release.py
-# was built and its gap merely recorded, leaving the attestation as the only
-# refusal, after the ZIP already existed in the output directory.
+# was built and its gap merely recorded.
 ARCHIVE_CHECKS = ("verify_manifest.py", "check_release.py")
 # A self-check's last line is the only output the public record keeps, so it
 # must be the counter summary these checks print ("issues=0", "replay=88/88",
@@ -84,8 +83,6 @@ ARCHIVE_CHECKS = ("verify_manifest.py", "check_release.py")
 SELF_CHECK_SUMMARY = re.compile(
     r"\A[a-z_]+=[0-9]+(?:[./][0-9]+)*(?: [a-z_]+=[0-9]+(?:[./][0-9]+)*)*\Z")
 # A local filesystem path anywhere inside a string; see find_absolute_paths.
-# build_publication_attestation.py carries the same pattern, and a test keeps
-# the two identical.
 LOCAL_PATH = re.compile(
     r"(?<![A-Za-z0-9._~:/\\-])(?:/(?!/)[A-Za-z0-9._~-]|~/|[A-Za-z]:[\\/]|\\\\[A-Za-z0-9._-])")
 HEX40 = re.compile(r"\A[0-9a-f]{40}\Z")
@@ -394,8 +391,7 @@ def bind_builder_to_target(inventory, blobs) -> dict:
 
     Measured on an earlier builder: a target commit whose
     ``scripts/build_release_assets.py`` was different bytes from the script that
-    ran produced exit 0 for the pre-tag build, the tagged build and the
-    publication attestation. The record carried a 40-hex blob id and a 64-hex
+    ran produced exit 0 for the pre-tag build and the tagged build. The record carried a 40-hex blob id and a 64-hex
     file digest, which cannot be confused for one another but were never
     required to describe the same bytes.
     """
@@ -541,8 +537,8 @@ def verify_from_archive(archive: Path, prefix: str) -> dict:
                 raise Refused(f"scripts/{script} ended its output with {tail!r}; the build "
                               "record keeps only a counter summary such as 'issues=0', so a "
                               "self-check must end with one")
-        # Kept in the record so its shape stays the one the attestation checks;
-        # with every check mandatory it is always empty.
+        # Kept so the shape of the record stays the same; with every check
+        # mandatory it is always empty.
         return {"ran": ran, "not_present_in_archive": []}
 
 
@@ -788,7 +784,7 @@ def redact_argument(element: str, repository: Path, staged_asset: Path) -> str:
 
 
 def canonical_record_bytes(record: dict) -> bytes:
-    """The one spelling of the record. The attestation re-derives this exactly."""
+    """The one spelling of the record."""
     return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 

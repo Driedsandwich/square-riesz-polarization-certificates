@@ -231,10 +231,11 @@ class WitnessPointError(Exception):
 def validate_witness_point(point: Any, lights: Iterable[Point], where: str) -> Point:
     """Require the witness point to be an exact rational point of [0,1]^2.
 
-    The potential at a point is an upper bound for the minimum *over the unit
-    square* only if the point lies in the unit square. Every published witness
-    does, but nothing checked it, so a future edit that moved a witness outside
-    the domain would have produced a number that is not an upper bound at all.
+    The potential at a point of the unit square is at least the minimum *over the
+    unit square*. At a point outside it the potential can be smaller than that
+    minimum, so such a point certifies no upper bound. Every published witness
+    lies in the square, but nothing checked it, so a future edit that moved a
+    witness outside the domain would have gone unnoticed.
     Boundary points are valid: sixteen certifiers use the corner (0, 0).
     """
     if not isinstance(point, tuple) or len(point) != 2:

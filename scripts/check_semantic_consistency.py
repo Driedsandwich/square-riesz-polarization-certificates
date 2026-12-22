@@ -308,7 +308,7 @@ def check_upper_witness(report: Report, facts_by_n: dict[int, object]) -> None:
         if published < exact:
             report.fail(
                 f"n={n}: published upper witness is below the exact potential "
-                f"(difference {float(exact - published):.6e}), so it is not an upper bound"
+                f"(difference {float(exact - published):.6e}), so the witness point does not certify it as an upper bound"
             )
         else:
             report.count("upper_bounds_verified")
