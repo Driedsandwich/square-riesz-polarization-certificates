@@ -78,23 +78,17 @@ correction above, because they are defects of different kinds.
   were closed, merged at `4a8eb084eafb099952b3b9efb799e1208e74302e`: the
   release check inspects every stored replay record, `--expect-all` requires
   all 88 verifiers to certify, the proof counters must describe one bisection
-  tree, the asset builder requires both archive self-checks, and the
-  local-path checks of the builder and the publication attestation read every
-  key and value at every depth. After reviews of this release, those checks
-  follow one stated contract, written next to `LOCAL_PATH` in both scripts and
-  decided by the tests for every character a record may hold: the build record
-  and the measured facts are printable ASCII without a backslash, and within
-  that a local path is refused where it starts a word, with the exceptions the
-  contract names (a path inside an http(s) URL, an encoded slash, and a `/`
-  standing between spaces with more text after it). Neither script relies on
-  that scan alone: one table, `RECORD_ROWS`, gives every value of the build
-  record a constant or a fixed pattern, and a value or a key without a row is
-  refused both when the record is written and when it is embedded.
-  The frozen certifiers are unchanged; three findings that would require
+  tree, and the asset builder requires both archive self-checks.
+- The build record that the attestation embeds holds no text reported by the
+  build machine: it does not name the Git, Python or operating system used. The
+  builder and the attestation generator read one table, `RECORD_ROWS`, and
+  refuse a record that differs from it in a key, a value, a type or an order.
+- The frozen certifiers are unchanged; three findings that would require
   changing them are recorded as proposals in
   `docs/certifier-change-proposals.md`.
 
-`CHANGELOG.md` carries the itemised list.
+`CHANGELOG.md` lists what a user has to do differently. The release tools were
+run with Python 3.13, on macOS with Git 2.54 and on Ubuntu with Git 2.53.
 
 ## Mathematical and claim boundary
 
@@ -156,15 +150,13 @@ object. A reader of the Release can therefore check the digest against its
 preimage without access to the build machine.
 
 **Delivery states.** Both generators distinguish a refusal from a durability
-question. Exit `2` means the tool stopped before its publication commit point
-and no output exists. Exit `3` means the output exists but its durability has
-not been confirmed; it is not a failure to publish, and it is not something to
-retry automatically. Exit `3` holds even when the check that would describe the
-output also fails — in that case the tool says the output exists and that its
-completeness could not be verified, which is a weaker claim than "incomplete"
-and a different claim from "absent". Once the tag exists, a defect in the
-content or the digest is repaired by a new patch version, never by moving the
-tag.
+question. Exit `2` means this run stopped before its publication commit point
+and wrote no output; a destination that was already there is left as it was.
+Exit `3` means the output was written but a later step failed, or that the tool
+could not determine whether it was written; it is not something to retry
+automatically, and the destination has to be checked by hand. Once the tag
+exists, a defect in the content or the digest is repaired by a new patch
+version, never by moving the tag.
 
 **The draft's contents are counted, not assumed.** Before the attestation is
 generated the draft Release must carry exactly the two distribution assets, and

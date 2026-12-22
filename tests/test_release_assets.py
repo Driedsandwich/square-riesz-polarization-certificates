@@ -686,7 +686,7 @@ class PublicBuildRecordPrivacy(unittest.TestCase):
 
     def test_record_declares_schema_v4_and_its_own_digest_inputs(self) -> None:
         record = json.loads(self.raw)
-        self.assertEqual(record["schema"], "square-riesz-release-asset-build.v4")
+        self.assertEqual(record["schema"], "square-riesz-release-asset-build.v5")
         self.assertEqual(record["schema"], builder.RECORD_SCHEMA)
         self.assertEqual(record["builder_script"], "scripts/build_release_assets.py")
         for field in ("builder_script_target_sha256", "builder_script_executed_sha256"):
@@ -695,7 +695,7 @@ class PublicBuildRecordPrivacy(unittest.TestCase):
         self.assertEqual(record["github_writes"], 0)
         self.assertEqual(record["output_inventory"], EXPECTED_OUTPUT)
         for key in ("python_version", "platform", "git_version"):
-            self.assertTrue(record[key])
+            self.assertNotIn(key, record)
 
     def test_record_file_is_written_in_its_canonical_spelling(self) -> None:
         """The attestation embeds the record and republishes this digest."""
@@ -1522,95 +1522,48 @@ class ArchiveSelfChecks(unittest.TestCase):
                 self.assertEqual(len(result["stdout_tail"]), 1)
                 self.assertIsNotNone(builder.SELF_CHECK_LINES[script].fullmatch(result["stdout_tail"][0]))
 
-    def test_the_build_machine_can_put_no_local_text_into_the_record(self) -> None:
-        """A real build, with each value a tool reports replaced in turn.
+    def test_the_record_says_nothing_of_the_machine_that_built_it(self) -> None:
+        """Two real builds of one commit, on what look like two machines.
 
-        The label is left out; were it to reach the record, the table refuses it
-        before anything is written.
+        The second has another Git version, host, user, home, temporary and
+        working directory, locale and time zone, and Python reports another
+        version and platform. Only the time of the build may differ.
         """
-        reported = {name for name, (origin, _) in builder.RECORD_ROWS.items()
-                    if origin == builder.ENVIRONMENT}
-        self.assertEqual(reported, {("git_version",), ("python_version",), ("platform",)})
         commit = build_fixture_repository(self.repo)
-        real_git = builder.git
-        plain = {"platform": "macOS-27.3-arm64-arm-64bit-Mach-O", "python_version": "3.13.14",
-                 "git_version": "git version 2.53.0"}
-        for name, good in plain.items():
-            for number, value in enumerate((good, "../desk/build", "someones-macbook.local",
-                                            "someone", f"{good}\nsomeone", f"{good}+someone")):
-                says = {**plain, name: value}
-
-                def git_reporting(*arguments, **keywords):
-                    if arguments == ("version",):
-                        return says["git_version"]
-                    return real_git(*arguments, **keywords)
-                out = self.out.with_name(f"out-{name}-{number}")
-                patches = [mock.patch.object(builder, "git", git_reporting),
-                           mock.patch.object(builder.platform, "platform", lambda: says["platform"]),
-                           mock.patch.object(builder.platform, "python_version",
-                                             lambda: says["python_version"])]
-                stderr = io.StringIO()
-                with self.subTest(name=name, value=value), contextlib.redirect_stderr(stderr), \
-                        contextlib.redirect_stdout(io.StringIO()):
-                    with contextlib.ExitStack() as stack:
-                        for patch in patches:
-                            stack.enter_context(patch)
-                        build = ["--repository", str(self.repo), "--version", VERSION,
-                                 "--target", commit, "--output-dir"]
-                        self.assertEqual(builder.main([*build, str(out)]), builder.EXIT_OK,
-                                         stderr.getvalue())
-                        stack.enter_context(mock.patch.object(
-                            builder, "without_label", lambda _tool, report: report))
-                        kept = out.with_name(out.name + "-kept")
-                        self.assertEqual(
-                            builder.main([*build, str(kept)]),
-                            builder.EXIT_OK if number == 0 else builder.EXIT_REFUSED)
-                    published = record_of(out)[name]
-                    self.assertIs(published == value, number == 0)
-                    self.assertNotIn("someone", published)
-                    self.assertNotIn("desk", published)
-                    self.assertIs(kept.exists(), number == 0)
-
-    def test_the_label_of_a_locally_built_git_is_left_out(self) -> None:
-        commit = build_fixture_repository(self.repo)
-        tools = Path(tempfile.mkdtemp(prefix="labelled-git-"))
-        self.addCleanup(shutil.rmtree, tools, ignore_errors=True)
-        wrapper = tools / "git"
-        for label, expected in (("", "git version 2.53.0"),
-                                ("+../desk/workstation", "git version 2.53.0 (label omitted)")):
-            wrapper.write_text('#!/bin/sh\ncase " $* " in\n'
-                               f'*" version "*) echo "git version 2.53.0{label}" ;;\n'
-                               f'*) exec "{shutil.which("git")}" "$@" ;;\nesac\n',
-                               encoding="utf-8")
-            wrapper.chmod(0o755)
-            out = self.out.with_name(f"out-{len(label)}")
-            with self.subTest(label=label):
-                completed = run_builder(self.repo, out, target=commit, environment={
-                    **os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"})
-                self.assertEqual(completed.returncode, builder.EXIT_OK, completed.stderr)
-                self.assertEqual(record_of(out)["git_version"], expected)
-                self.assertNotIn("desk", (out / RECORD).read_text(encoding="utf-8"))
-
-    def test_a_tool_report_of_any_machine_can_be_published(self) -> None:
-        """The README asks readers to run these tests, on whatever they have."""
-        for tool, report, published in (
-                ("platform", "Linux-6.10.14-linuxkit-aarch64-with-glibc2.36",
-                 "Linux-6.10.14 (label omitted)"),
-                ("platform", "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.39",
-                 "Linux-5.15.167.4 (label omitted)"),
-                ("platform", "Linux-6.5.6-300.fc39.x86_64-x86_64-with-glibc2.38",
-                 "Linux-6.5.6 (label omitted)"),
-                ("platform", "FreeBSD-14.1-RELEASE-amd64-64bit-ELF", "unknown (label omitted)"),
-                ("platform", "", "unknown (label omitted)"),
-                ("git_version", "git version 2.47.1.windows.1",
-                 "git version 2.47.1 (label omitted)"),
-                ("python_version", "3.14.0+", "3.14.0 (label omitted)"),
-                ("platform", platform.platform(), None),
-                ("python_version", platform.python_version(), None)):
-            with self.subTest(tool=tool, report=report):
-                value = builder.without_label(tool, report)
-                self.assertIsNotNone(builder.RECORD_ROWS[(tool,)][1].fullmatch(value))
-                self.assertIn(value, (published or value,))
+        other = Path(tempfile.mkdtemp(prefix="someones-machine-"))
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        for name in ("bin", "site", "home", "tmp", "work"):
+            (other / name).mkdir()
+        wrapper = other / "bin" / "git"
+        wrapper.write_text('#!/bin/sh\ncase " $* " in\n'
+                           '*" version "*) echo "git version 2.53.0.62140735+someone" ;;\n'
+                           f'*) exec "{shutil.which("git")}" "$@" ;;\nesac\n', encoding="utf-8")
+        wrapper.chmod(0o755)
+        (other / "site" / "sitecustomize.py").write_text(
+            "import getpass, platform, socket\n"
+            "platform.platform = lambda *a, **k: 'Linux-6.8.0-62140735-someone'\n"
+            "platform.python_version = lambda: '3.13.0+someone'\n"
+            "platform.node = socket.gethostname = lambda: 'someones-machine'\n"
+            "getpass.getuser = lambda: 'someone'\n"
+            "print('site ran')\n", encoding="utf-8")
+        moved = other / "work" / "62140735"
+        subprocess.run(["git", "clone", "-q", str(self.repo), str(moved)], check=True)
+        records = []
+        for repository, out, environment in (
+                (self.repo, self.out.with_name("here"), {}),
+                (moved, other / "work" / "out", {
+                    "PATH": f"{other / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                    "PYTHONPATH": str(other / "site"), "HOME": str(other / "home"),
+                    "TMPDIR": str(other / "tmp"), "USER": "someone", "LOGNAME": "someone",
+                    "HOSTNAME": "someones-machine", "LANG": "ja_JP.UTF-8",
+                    "TZ": "Asia/Tokyo"})):
+            completed = run_builder(repository, out, target=commit, environment=environment)
+            self.assertEqual(completed.returncode, builder.EXIT_OK, completed.stderr)
+            self.assertIs("site ran" in completed.stdout, bool(environment))
+            records.append(record_of(out))
+        for record in records:
+            record["generated_at_utc"] = "the time of the build"
+        self.assertEqual(*records)
 
     def test_both_scripts_read_one_table(self) -> None:
         for name in ("RECORD_ROWS", "record_problems", "LOCAL_PATH", "PUBLISHED_TEXT", "HTTP_URL",

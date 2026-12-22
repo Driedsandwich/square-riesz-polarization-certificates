@@ -281,9 +281,6 @@ def build_record() -> dict:
                         "inherited": list(builder.INHERITED_ENVIRONMENT),
                         "fixed": dict(builder.FIXED_ENVIRONMENT),
                         "dropped": list(builder.DROPPED_ENVIRONMENT)},
-        "git_version": "git version 2.51.0",
-        "python_version": "3.13.14",
-        "platform": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
         "asset": {"name": attestation.ZIP_NAME, "sha256": ZIP_DIGEST, "size": 700000,
                   "entry_count": 760, "file_count": FILE_COUNT, "uncompressed_size": 1800000,
                   "archive_comment": MERGE},
@@ -434,41 +431,77 @@ class RecordTextIsPinned(GeneratorCase):
 
     @staticmethod
     def places(value, where=()):
-        """Every value and every key of a record, as (path, is_key)."""
-        if isinstance(value, dict):
-            for key, item in value.items():
-                yield (*where, key), True
-                yield from RecordTextIsPinned.places(item, (*where, key))
-        elif isinstance(value, list):
-            for index, item in enumerate(value):
-                yield from RecordTextIsPinned.places(item, (*where, index))
-        else:
-            yield where, False
+        """Every object, list and value of a record, as (path, value)."""
+        yield where, value
+        if isinstance(value, (dict, list)):
+            for step in (value if isinstance(value, dict) else range(len(value))):
+                yield from RecordTextIsPinned.places(value[step], (*where, step))
 
-    def altered(self, where, is_key, change) -> dict:
-        record = copy.deepcopy(build_record())
+    @staticmethod
+    def replaced(where, new) -> dict:
+        """The record with the value at one path replaced."""
+        if not where:
+            return new
+        record = build_record()
         slot = record
         for step in where[:-1]:
             slot = slot[step]
-        if is_key:
-            slot[change(where[-1])] = slot.pop(where[-1])
-        else:
-            slot[where[-1]] = change(slot[where[-1]])
+        slot[where[-1]] = new
         return record
 
-    def test_no_value_and_no_key_of_the_record_can_carry_local_text(self) -> None:
-        places = list(self.places(build_record()))
-        rows = {tuple("[]" if isinstance(step, int) else step for step in where)
-                for where, is_key in places if not is_key}
-        # an empty list has no value to alter; its row allows none
-        self.assertEqual(set(builder.RECORD_ROWS) - rows,
-                         {("archive_self_verification", "not_present_in_archive", "[]")})
-        changes = [lambda _old, text=text: text for text in self.LOCAL]
-        changes += [lambda old: f"{old}\nsomeone", lambda old: f"{old} someone"]
-        for where, is_key in places:
-            for number, change in enumerate(changes):
-                with self.subTest(where=where, is_key=is_key, change=number):
-                    self.assertTrue(builder.record_problems(self.altered(where, is_key, change)))
+    def broken(self):
+        """(kind, path, record) for six ways a record can be wrong, at every place."""
+        for where, value in self.places(build_record()):
+            if isinstance(value, str):
+                for text in (*self.LOCAL, f"{value}\nsomeone", f"{value} someone"):
+                    yield "text", where, self.replaced(where, text)
+                if attestation.VERSION in value:
+                    yield "version", where, self.replaced(
+                        where, value.replace(attestation.VERSION, "9.8.7"))
+            if isinstance(value, dict):
+                for key in value:
+                    rest = {k: v for k, v in value.items() if k != key}
+                    yield "missing", (*where, key), self.replaced(where, rest)
+                    for name in (*self.LOCAL, key + " "):
+                        yield "text", (*where, key), self.replaced(where, {**rest, name: value[key]})
+                yield "extra", where, self.replaced(where, {**value, "node": "someone"})
+            elif isinstance(value, list):
+                for index in range(len(value)):
+                    yield "missing", (*where, index), self.replaced(
+                        where, value[:index] + value[index + 1:])
+                for new in ("someone", *value[-1:]):
+                    yield "extra", where, self.replaced(where, [*value, new])
+                for new in (value[::-1], value[1:] + value[:1]):
+                    if new != value:
+                        yield "order", where, self.replaced(where, new)
+            for new in self.other_types(value):
+                yield "type", where, self.replaced(where, new)
+
+    @staticmethod
+    def other_types(value) -> list:
+        if isinstance(value, bool):
+            return [None, int(value), str(value).lower(), [value]]
+        if isinstance(value, int):
+            return [None, float(value), str(value), bool(value), [value]]
+        if isinstance(value, str):
+            return [None, 1, True, [value], {"value": value}]
+        return [None, json.dumps(value), 0, [value], {"value": value}]
+
+    def test_six_kinds_of_broken_record_are_all_refused(self) -> None:
+        self.assertEqual(builder.record_problems(build_record()), [])
+        attestation.check_build_record(build_record())
+        seen: dict[str, int] = {}
+        for kind, where, record in self.broken():
+            seen[kind] = seen.get(kind, 0) + 1
+            problems = builder.record_problems(record)
+            if not problems:
+                # null is what the builder writes in these four before the tag
+                # exists, so the generator has to be the one that refuses it
+                self.assertIn(where, builder.RECORD_OPTIONAL, (kind, where))
+                with self.subTest(kind=kind, where=where), self.assertRaises(attestation.Refused):
+                    attestation.check_build_record(record)
+        self.assertEqual(sorted(seen), ["extra", "missing", "order", "text", "type", "version"])
+        self.assertGreater(min(seen.values()), 5, seen)
 
     def test_the_generator_refuses_what_the_table_refuses(self) -> None:
         """Through the command line, one change for every top-level field."""
@@ -483,39 +516,14 @@ class RecordTextIsPinned(GeneratorCase):
                 self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
                 self.assertFalse(output.exists())
 
-    def test_a_missing_row_refuses_the_value(self) -> None:
-        self.assertEqual(builder.record_problems(build_record()), [])
-        for record in ({**build_record(), "node": "x"}, {**build_record(), "node": {}},
-                       {**build_record(), "node": 1}):
-            self.assertIn("without a row", builder.record_problems(record)[0])
-
-    SHAPED = {
-        "git_version": (
-            ("git version 2.54.0 (Apple Git-157)", "git version 2.53.0", "git version 2.39.5"),
-            ("git version 2.53.0+../desk/workstation", "git version 2.53.0+workstation.invalid",
-             "git version 2.53.0.workstation", "git version 2.54.0 (workstation)")),
-        "python_version": (
-            ("3.13.14", "3.14.0rc2"),
-            ("3.13.18auditbuilder", "3.13.18+", "3.13.18+workstation", "3.13")),
-        "platform": (
-            ("macOS-27.3-arm64-arm-64bit-Mach-O", "macOS-15.7-x86_64-i386-64bit",
-             "Linux-6.8.0-1017-azure-x86_64-with-glibc2.39",
-             "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
-             "Linux-6.1.0-28-amd64-x86_64-with-glibc2.36"),
-            ("workstation.invalid", "Linux-6.8.0-workstation-x86_64-with-glibc2.39",
-             "macOS-27.3-workstation-arm-64bit", "macOS-27.3-arm64-arm-64bit-workstation")),
-    }
-
-    def test_tool_values_are_numbers_and_known_words(self) -> None:
-        for name, (accepted, refused) in self.SHAPED.items():
-            for value in accepted + refused:
-                record = build_record(); record[name] = value
-                with self.subTest(name=name, value=value):
-                    completed, output = self.run_generator(
-                        record=record, output=self.scratch / f"{name}-{len(value)}-{hash(value)}")
-                    expected = attestation.EXIT_OK if value in accepted else attestation.EXIT_REFUSED
-                    self.assertEqual(completed.returncode, expected, completed.stderr)
-                    self.assertIs(output.exists(), value in accepted)
+    def test_the_record_has_no_field_for_the_build_machine(self) -> None:
+        self.assertEqual({origin for origin, _ in builder.RECORD_ROWS.values()},
+                         {builder.CONSTANT, builder.COMPUTED})
+        for name in ("git_version", "python_version", "platform"):
+            self.assertNotIn(name, attestation.RECORD_FIELDS)
+            completed, output = self.run_generator(record={**build_record(), name: "1.0"},
+                                                   output_name=f"{name}.json")
+            self.assert_refused(completed, "unknown field(s)", output)
 
     def test_no_text_fact_can_carry_local_text(self) -> None:
         """Each text fact is altered in six ways; the numeric facts cannot hold text at all."""
@@ -543,13 +551,13 @@ class PublishedAlphabet(GeneratorCase):
 
     def test_a_typographic_quote_in_the_record_is_refused(self) -> None:
         record = build_record()
-        record["platform"] = "find: \u2018/home/someone/x\u2019: No such file or directory"
+        record["determinism_note"] = "find: \u2018/home/someone/x\u2019: No such file or directory"
         completed, output = self.run_generator(record=record)
         self.assert_refused(completed, "not printable ASCII without a backslash", output)
 
     def test_a_rooted_windows_path_in_the_record_is_refused(self) -> None:
         record = build_record()
-        record["platform"] = "\\Users\\someone\\AppData\\Local\\Temp\\build"
+        record["determinism_note"] = "\\Users\\someone\\AppData\\Local\\Temp\\build"
         completed, output = self.run_generator(record=record)
         self.assert_refused(completed, "local filesystem path", output)
 
@@ -671,9 +679,9 @@ class RecordSchemaExactness(GeneratorCase):
         self.assert_refused(completed, "unknown field(s) ['surprise']", output)
 
     def test_a_missing_top_level_field_is_refused(self) -> None:
-        record = build_record(); del record["git_version"]
+        record = build_record(); del record["determinism_note"]
         completed, output = self.run_generator(record=record)
-        self.assert_refused(completed, "missing ['git_version']", output)
+        self.assert_refused(completed, "missing ['determinism_note']", output)
 
     def test_an_extra_nested_field_is_refused(self) -> None:
         record = build_record(); record["asset"]["extra"] = 1
@@ -720,12 +728,12 @@ class RecordSchemaExactness(GeneratorCase):
         self.assert_refused(completed, "has unknown field(s) ['duration']", output)
 
     def test_a_null_field_is_refused(self) -> None:
-        record = build_record(); record["git_version"] = None
+        record = build_record(); record["determinism_note"] = None
         completed, output = self.run_generator(record=record)
         self.assert_refused(completed, "is null", output)
 
     def test_an_empty_text_field_is_refused(self) -> None:
-        record = build_record(); record["platform"] = ""
+        record = build_record(); record["determinism_note"] = ""
         completed, output = self.run_generator(record=record)
         self.assert_refused(completed, "must not be empty", output)
 

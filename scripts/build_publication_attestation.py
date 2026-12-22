@@ -75,7 +75,7 @@ from build_release_assets import (  # the one copy of what a record may hold
     contains_local_path, record_problems, unpublishable_text)
 
 SCHEMA = "square-riesz-publication-attestation.v3"
-BUILD_RECORD_SCHEMA = "square-riesz-release-asset-build.v4"
+BUILD_RECORD_SCHEMA = "square-riesz-release-asset-build.v5"
 PROJECT = "square-riesz-polarization-certificates"
 VERSION = "1.0.2"
 TAG = f"v{VERSION}"
@@ -240,9 +240,6 @@ RECORD_FIELDS: dict[str, str] = {
     "output_zip": "text",
     "generation_semantics": "text",
     "environment": "object",
-    "git_version": "text",
-    "python_version": "text",
-    "platform": "text",
     "asset": "object",
     "sidecar": "object",
     "raw_tree_comparison": "object",

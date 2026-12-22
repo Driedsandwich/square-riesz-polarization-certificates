@@ -56,7 +56,6 @@ import argparse
 import hashlib
 import json
 import os
-import platform
 import re
 import shutil
 import stat
@@ -69,7 +68,7 @@ from pathlib import Path, PurePosixPath
 
 PROJECT = "square-riesz-polarization-certificates"
 RECORD_NAME = "build-record.json"
-RECORD_SCHEMA = "square-riesz-release-asset-build.v4"
+RECORD_SCHEMA = "square-riesz-release-asset-build.v5"
 BUILDER_PATH_IN_TREE = "scripts/build_release_assets.py"
 # Every self-check the archive ships must be present and must pass. Only
 # verify_manifest.py used to be mandatory: an archive without check_release.py
@@ -97,7 +96,8 @@ ARCHIVE_CHECKS = ("verify_manifest.py", "check_release.py")
 #    after any boundary character except a space, and after an option or a diff
 #    sign; at the end of the text it counts after a space too. Between spaces
 #    with more text after it, it does not, because "88 / 88" reads the same way.
-# Not looked for: a path inside an http(s) URL, and an encoded slash ("%2F").
+# Not looked for: a relative path ("./x", "../x"), a path inside an http(s) URL,
+# and an encoded slash ("%2F").
 # LOCAL_PATH also knows backslash spellings, so that the refusal names a path.
 PUBLISHED_TEXT = re.compile(r"[ -\[\]-~]*")
 HTTP_URL = re.compile(r"(?i)\bhttps?://[^\s\"'<>|`]*")
@@ -178,53 +178,18 @@ DETERMINISM_NOTE = (
     "timestamps in local time and an inherited TZ changed the digest. "
     "Cross-platform and cross-git-version reproducibility is not claimed.")
 
-# What the build record may hold: one row for every value in it, with where the
-# value comes from and the whole of what it may be. Both this script and
-# build_publication_attestation.py refuse a record with a value, or a key, that
-# has no row or does not match it, so nothing the build machine says about
-# itself is published unless a row here allows it. CONSTANT is text of this
-# script, COMPUTED comes from the commit, the archive, the command line or the
-# clock, and ENVIRONMENT is reported by a tool of the build machine. The last
-# kind is numbers and fixed words only, because the label of a locally built
-# Git, Python or kernel can be a directory or a machine name: the builder
-# publishes the part it knows and says that it left the rest out
-# (without_label), and a record that holds the label anyway is refused.
-CONSTANT, COMPUTED, ENVIRONMENT = "constant", "computed", "environment"
-_N, _VERSION, _SHA40, _SHA256 = (
-    r"(?:0|[1-9][0-9]*)", r"[0-9]+\.[0-9]+\.[0-9]+", r"[0-9a-f]{40}", r"[0-9a-f]{64}")
-_ZIP = PROJECT + "-v" + _VERSION + r"\.zip"
-
-
-_OMITTED = " (label omitted)"
-# For each tool, the whole of a report that is published as it stands, and the
-# leading part that is published, with _OMITTED after it, of any other report.
-TOOL_REPORTS = {
-    "git_version": (
-        r"git version [0-9]+(?:\.[0-9]+)+(?: \(Apple Git-[0-9]+(?:\.[0-9]+)*\))?",
-        r"git version [0-9]+(?:\.[0-9]+)+"),
-    "python_version": (
-        r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?",
-        r"[0-9]+\.[0-9]+\.[0-9]+"),
-    "platform": (
-        r"macOS-[0-9]+(?:\.[0-9]+)*-(?:arm64-arm|x86_64-i386)-64bit(?:-Mach-O)?"
-        r"|Linux-[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?(?:-(?:generic|azure|aws|gcp|amd64|arm64))?"
-        r"-(?:x86_64|aarch64)-with-glibc[0-9]+(?:\.[0-9]+)*",
-        r"(?:macOS|Linux|Windows)-[0-9]+(?:\.[0-9]+)*"),
-}
-
-
-def without_label(tool: str, report: str) -> str:
-    """What the record says of a tool: numbers and fixed words, never a label."""
-    whole, leading = TOOL_REPORTS[tool]
-    if re.fullmatch(whole, report):
-        return report
-    known = re.match(leading, report)
-    return (known.group() if known else "unknown") + _OMITTED
-
-
-def _words(*values: str) -> str:
-    return "|".join(re.escape(value) for value in values)
-
+# What the build record holds: one row for every value in it. Both this script
+# and build_publication_attestation.py refuse a record that has a key without a
+# row, lacks a key that has one, or holds a value, a type or an order that is not
+# the row's. A CONSTANT row is the value itself. A COMPUTED row comes from the
+# commit, the archive, the command line or the clock: a function gives the one
+# value that agrees with the rest of the record, a pattern (or a list of one
+# pattern) the shape of a digest, a version, a time or a self-check's last line,
+# and int a count. There is no third kind. In particular the record does not say
+# which Git, Python or operating system built it: those are words of the build
+# machine, and a local version label can be the name of a directory or a host.
+CONSTANT, COMPUTED = "constant", "computed"
+_SHA40, _SHA256 = re.compile(r"[0-9a-f]{40}"), re.compile(r"[0-9a-f]{64}")
 
 # The last line a passing self-check prints; the record keeps nothing else of it.
 SELF_CHECK_LINES = {
@@ -233,93 +198,123 @@ SELF_CHECK_LINES = {
     "check_release.py": re.compile(
         r"certified_rows=44 certifier_dirs=44 replay=88/88 issues=0"),
 }
-RECORD_ROWS: dict[tuple[str, ...], tuple[str, re.Pattern[str]]] = {
-    tuple(path.split("/")): (origin, re.compile(pattern)) for path, origin, pattern in (
-        ("schema", CONSTANT, _words(RECORD_SCHEMA)),
+
+
+def _zip_name(record: dict) -> str:
+    return f"{PROJECT}-v{record['version']}.zip"
+
+
+def _sidecar(record: dict) -> bytes:
+    return f"{record['asset']['sha256']}  {_zip_name(record)}\n".encode()
+
+
+RECORD_ROWS: dict[tuple[str, ...], tuple[str, object]] = {
+    tuple(path.split("/")): (origin, rule) for path, origin, rule in (
+        ("schema", CONSTANT, RECORD_SCHEMA),
         ("generated_at_utc", COMPUTED,
-         r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"),
-        ("project", CONSTANT, _words(PROJECT)),
-        ("version", COMPUTED, _VERSION),
-        ("committed_version", COMPUTED, _VERSION),
-        ("head_commit", COMPUTED, _SHA40),
+         re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")),
+        ("project", CONSTANT, PROJECT),
+        ("version", COMPUTED, re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")),
+        ("committed_version", COMPUTED, lambda r: r["version"]),
         ("target_commit", COMPUTED, _SHA40),
+        ("head_commit", COMPUTED, lambda r: r["target_commit"]),
         ("target_tree", COMPUTED, _SHA40),
-        ("require_tag", COMPUTED, "v" + _VERSION),
-        ("tag_ref", COMPUTED, "refs/tags/v" + _VERSION),
-        ("tag_target", COMPUTED, _SHA40),
-        ("builder_script", CONSTANT, _words(BUILDER_PATH_IN_TREE)),
+        ("require_tag", COMPUTED, lambda r: f"v{r['version']}"),
+        ("tag_ref", COMPUTED, lambda r: f"refs/tags/v{r['version']}"),
+        ("tag_target", COMPUTED, lambda r: r["target_commit"]),
+        ("builder_script", CONSTANT, BUILDER_PATH_IN_TREE),
         ("builder_script_blob_oid", COMPUTED, _SHA40),
-        ("builder_script_mode", COMPUTED, "100644|100755"),
+        ("builder_script_mode", COMPUTED, re.compile("100644|100755")),
         ("builder_script_target_sha256", COMPUTED, _SHA256),
-        ("builder_script_executed_sha256", COMPUTED, _SHA256),
-        ("builder_script_matches_target", COMPUTED, "true"),
-        ("archive_command/[]", COMPUTED,
-         _words("git", "--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-C",
-                REDACTED_REPOSITORY, "archive", "--format=zip", COMPRESSION_LEVEL,
-                f"--output={REDACTED_OUTPUT_ZIP}")
-         + f"|--prefix={PROJECT}-v{_VERSION}/|{_SHA40}"),
-        ("repository", CONSTANT, _words(REDACTED_REPOSITORY)),
-        ("output_zip", CONSTANT, _words(REDACTED_OUTPUT_ZIP)),
-        ("generation_semantics", COMPUTED,
-         f"git archive --format=zip {COMPRESSION_LEVEL} --prefix={PROJECT}-v{_VERSION}/ <target>"),
-        ("environment/timezone", CONSTANT, "UTC"),
-        ("environment/locale", CONSTANT, "C"),
-        ("environment/inherited/[]", CONSTANT, _words(*INHERITED_ENVIRONMENT)),
-        ("environment/dropped/[]", CONSTANT, _words(*DROPPED_ENVIRONMENT)),
-        *((f"environment/fixed/{name}", CONSTANT,
-           "/dev/null" if value == os.devnull else _words(value))
-          for name, value in FIXED_ENVIRONMENT.items()),
-        *((tool, ENVIRONMENT, f"{whole}|(?:{leading}|unknown){re.escape(_OMITTED)}")
-          for tool, (whole, leading) in TOOL_REPORTS.items()),
-        ("asset/name", COMPUTED, _ZIP),
+        ("builder_script_executed_sha256", COMPUTED,
+         lambda r: r["builder_script_target_sha256"]),
+        ("builder_script_matches_target", COMPUTED, lambda r: True),
+        ("archive_command", COMPUTED, lambda r: [
+            "git", "--no-replace-objects", "-c", f"core.attributesFile={os.devnull}", "-C",
+            REDACTED_REPOSITORY, "archive", "--format=zip", COMPRESSION_LEVEL,
+            f"--prefix={PROJECT}-v{r['version']}/", f"--output={REDACTED_OUTPUT_ZIP}",
+            r["target_commit"]]),
+        ("repository", CONSTANT, REDACTED_REPOSITORY),
+        ("output_zip", CONSTANT, REDACTED_OUTPUT_ZIP),
+        ("generation_semantics", COMPUTED, lambda r: (
+            f"git archive --format=zip {COMPRESSION_LEVEL} "
+            f"--prefix={PROJECT}-v{r['version']}/ <target>")),
+        ("environment", CONSTANT, {
+            "timezone": "UTC", "locale": "C", "inherited": list(INHERITED_ENVIRONMENT),
+            "fixed": dict(FIXED_ENVIRONMENT), "dropped": list(DROPPED_ENVIRONMENT)}),
+        ("asset/name", COMPUTED, _zip_name),
         ("asset/sha256", COMPUTED, _SHA256),
-        ("asset/size", COMPUTED, _N),
-        ("asset/entry_count", COMPUTED, _N),
-        ("asset/file_count", COMPUTED, _N),
-        ("asset/uncompressed_size", COMPUTED, _N),
-        ("asset/archive_comment", COMPUTED, _SHA40),
-        ("sidecar/name", COMPUTED, _ZIP + r"\.sha256"),
-        ("sidecar/sha256", COMPUTED, _SHA256),
-        ("sidecar/size", COMPUTED, _N),
-        ("raw_tree_comparison/tree_paths", COMPUTED, _N),
-        ("raw_tree_comparison/compared_paths", COMPUTED, _N),
-        ("raw_tree_comparison/executable_paths", COMPUTED, _N),
-        *((f"archive_self_verification/ran/{script}/exit_code", COMPUTED, "0")
+        ("asset/size", COMPUTED, int),
+        ("asset/entry_count", COMPUTED, int),
+        ("asset/file_count", COMPUTED, int),
+        ("asset/uncompressed_size", COMPUTED, int),
+        ("asset/archive_comment", COMPUTED, lambda r: r["target_commit"]),
+        ("sidecar/name", COMPUTED, lambda r: f"{_zip_name(r)}.sha256"),
+        ("sidecar/sha256", COMPUTED, lambda r: hashlib.sha256(_sidecar(r)).hexdigest()),
+        ("sidecar/size", COMPUTED, lambda r: len(_sidecar(r))),
+        ("raw_tree_comparison/tree_paths", COMPUTED, lambda r: r["asset"]["file_count"]),
+        ("raw_tree_comparison/compared_paths", COMPUTED, lambda r: r["asset"]["file_count"]),
+        ("raw_tree_comparison/executable_paths", COMPUTED, int),
+        *((f"archive_self_verification/ran/{script}/exit_code", COMPUTED, lambda r: 0)
           for script in ARCHIVE_CHECKS),
-        *((f"archive_self_verification/ran/{script}/stdout_tail/[]", COMPUTED,
-           SELF_CHECK_LINES[script].pattern) for script in ARCHIVE_CHECKS),
-        ("archive_self_verification/not_present_in_archive/[]", CONSTANT, r"(?!)"),
-        ("expected_asset_sha256", COMPUTED, _SHA256),
-        ("output_inventory/[]", COMPUTED, rf"build-record\.json|{_ZIP}(?:\.sha256)?"),
-        ("determinism_note", CONSTANT, _words(DETERMINISM_NOTE)),
-        ("github_writes", CONSTANT, "0"),
+        *((f"archive_self_verification/ran/{script}/stdout_tail", COMPUTED,
+           [SELF_CHECK_LINES[script]]) for script in ARCHIVE_CHECKS),
+        ("archive_self_verification/not_present_in_archive", CONSTANT, []),
+        ("expected_asset_sha256", COMPUTED, lambda r: r["asset"]["sha256"]),
+        ("output_inventory", COMPUTED, lambda r: sorted(
+            [RECORD_NAME, _zip_name(r), f"{_zip_name(r)}.sha256"])),
+        ("determinism_note", CONSTANT, DETERMINISM_NOTE),
+        ("github_writes", CONSTANT, 0),
     )
 }
 # Null before the tag exists; the attestation refuses null everywhere.
 RECORD_OPTIONAL = {("require_tag",), ("tag_ref",), ("tag_target",), ("expected_asset_sha256",)}
 
 
-def record_problems(value, where: tuple[str, ...] = ()) -> list[str]:
-    """Every value of a build record that RECORD_ROWS does not allow."""
-    label = "/".join(where)
-    if isinstance(value, dict) and value:
-        known = {row[len(where)] for row in RECORD_ROWS
-                 if len(row) > len(where) and row[:len(where)] == where}
-        found = [f"{label} has a key without a row: {key!a}" for key in value if key not in known]
-        return found + [problem for key, item in value.items() if key in known
-                        for problem in record_problems(item, (*where, key))]
-    if isinstance(value, list) and (*where, "[]") in RECORD_ROWS:
-        if where[-1] == "stdout_tail" and len(value) != 1:
-            return [f"{label} must be exactly one line, not {len(value)}"]
-        return [problem for item in value for problem in record_problems(item, (*where, "[]"))]
-    if where not in RECORD_ROWS:
-        return [f"{label} has no row"]
-    if value is None:
-        return [] if where in RECORD_OPTIONAL else [f"{label} is null"]
-    text = value if isinstance(value, str) else json.dumps(value)
-    if RECORD_ROWS[where][1].fullmatch(text) is None:
-        return [f"{label} may not be {text!a}"]
-    return []
+def _record_values(value, where: tuple[str, ...], found: dict, problems: list[str]) -> None:
+    """Pair every row with its value; a key missing or left over is a problem."""
+    if where in RECORD_ROWS:
+        found[where] = value
+        return
+    label = "/".join(where) or "the record"
+    if not isinstance(value, dict):
+        problems.append(f"{label} must be an object")
+        return
+    keys = {row[len(where)] for row in RECORD_ROWS if row[:len(where)] == where}
+    problems += [f"{label} has a key without a row: {key!a}" for key in sorted(set(value) - keys)]
+    problems += [f"{label} lacks {key}" for key in sorted(keys - set(value))]
+    for key in sorted(keys & set(value)):
+        _record_values(value[key], (*where, key), found, problems)
+
+
+def _matches(value, rule) -> bool:
+    if isinstance(rule, re.Pattern):
+        return isinstance(value, str) and rule.fullmatch(value) is not None
+    if isinstance(rule, list) and rule:
+        return (isinstance(value, list) and len(value) == len(rule)
+                and all(map(_matches, value, rule)))
+    if rule is int:
+        return type(value) is int and value >= 0
+    # as JSON text, so that 1, 1.0, true and "1" are four different values
+    return json.dumps(value, sort_keys=True) == json.dumps(rule, sort_keys=True)
+
+
+def record_problems(record) -> list[str]:
+    """Everything in a build record that is not what RECORD_ROWS says it is."""
+    found: dict[tuple[str, ...], object] = {}
+    problems: list[str] = []
+    _record_values(record, (), found, problems)
+    # the shapes first: the functions read values that must already have theirs
+    for derived in (False, True):
+        for where, value in ({} if problems else found).items():
+            rule = RECORD_ROWS[where][1]
+            if (callable(rule) and rule is not int) is not derived:
+                continue
+            if value is None and where in RECORD_OPTIONAL:
+                continue
+            if not _matches(value, rule(record) if derived else rule):
+                problems.append(f"{'/'.join(where)} may not be {json.dumps(value)}")
+    return problems
 
 
 class Refused(Exception):
@@ -1096,9 +1091,6 @@ def build(arguments: argparse.Namespace) -> dict:
                 "fixed": dict(FIXED_ENVIRONMENT),
                 "dropped": list(DROPPED_ENVIRONMENT),
             },
-            "git_version": without_label("git_version", git("version", repository=repository)),
-            "python_version": without_label("python_version", platform.python_version()),
-            "platform": without_label("platform", platform.platform()),
             "asset": {"name": asset_name, "sha256": asset_digest,
                       "size": staged_asset.stat().st_size, **archive_facts},
             "sidecar": {"name": sidecar_name,

@@ -340,7 +340,7 @@ AUDIT_SCHEMA={
   'public_record_redaction':TEXT,'determinism_boundary':TEXT,'target_sensitivity':TEXT,
   'environment_fixed':('list',TEXT,BUILDER_ENVIRONMENT_FIXED),'environment_dropped':('list',TEXT,BUILDER_ENVIRONMENT_DROPPED),
   'atomic_publication':TEXT,'expected_digest_gate':TEXT,
-  'build_record':{'path':TEXT,'schema':'square-riesz-release-asset-build.v4','note':TEXT,
+  'build_record':{'path':TEXT,'schema':'square-riesz-release-asset-build.v5','note':TEXT,
                   'added_in_v4':('list',TEXT,BUILDER_RECORD_ADDED_IN_V4),'archive_command_source':TEXT},
   'builder_source_binding':TEXT,
   'exit_codes':{'0':TEXT,'2':TEXT,'3':TEXT},
