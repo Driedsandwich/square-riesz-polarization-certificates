@@ -76,15 +76,7 @@ BUILDER_PATH_IN_TREE = "scripts/build_release_assets.py"
 # was built and its gap merely recorded, leaving the attestation as the only
 # refusal, after the ZIP already existed in the output directory.
 ARCHIVE_CHECKS = ("verify_manifest.py", "check_release.py")
-# A self-check's last line is the only output the public record keeps, so it
-# must be the counter summary these checks print ("issues=0", "replay=88/88",
-# "version=1.0.2"), not free text. A check that printed a diagnostic such as
-# "root=/tmp/release-asset-verify-.../repository" put the verification
-# directory, and anything else it chose to print, into the build record.
-SELF_CHECK_SUMMARY = re.compile(
-    r"\A[a-z_]+=[0-9]+(?:[./][0-9]+)*(?: [a-z_]+=[0-9]+(?:[./][0-9]+)*)*\Z")
-# The local-path contract, shared word for word with build_publication_attestation.py
-# (a test keeps the patterns identical and the two scanners in agreement).
+# The local-path contract. build_publication_attestation.py imports it from here.
 # Two gates, so that the set of spellings to decide about is finite:
 # 1. PUBLISHED_TEXT. Every key and string of the build record and of the measured
 #    facts is printable ASCII without a backslash. Real ones need nothing else,
@@ -177,6 +169,133 @@ DROPPED_ENVIRONMENT = (
     "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_CEILING_DIRECTORIES",
     "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*",
 )
+
+
+DETERMINISM_NOTE = (
+    "Byte-identical output is asserted for repeated builds of the same commit with "
+    "the same git version on the same platform, with the environment fixed as "
+    "recorded above -- notably TZ=UTC, because git archive writes DOS member "
+    "timestamps in local time and an inherited TZ changed the digest. "
+    "Cross-platform and cross-git-version reproducibility is not claimed.")
+
+# What the build record may hold: one row for every value in it, with where the
+# value comes from and the whole of what it may be. Both this script and
+# build_publication_attestation.py refuse a record with a value, or a key, that
+# has no row or does not match it, so nothing the build machine says about
+# itself is published unless a row here allows it. CONSTANT is text of this
+# script, COMPUTED comes from the commit, the archive, the command line or the
+# clock, and ENVIRONMENT is reported by a tool of the build machine. The last
+# kind is numbers and fixed words only: a locally labelled Git, Python or
+# kernel, whose label could be a directory or a machine name, is refused.
+CONSTANT, COMPUTED, ENVIRONMENT = "constant", "computed", "environment"
+_N, _VERSION, _SHA40, _SHA256 = (
+    r"(?:0|[1-9][0-9]*)", r"[0-9]+\.[0-9]+\.[0-9]+", r"[0-9a-f]{40}", r"[0-9a-f]{64}")
+_ZIP = PROJECT + "-v" + _VERSION + r"\.zip"
+
+
+def _words(*values: str) -> str:
+    return "|".join(re.escape(value) for value in values)
+
+
+# The last line a passing self-check prints; the record keeps nothing else of it.
+SELF_CHECK_LINES = {
+    "verify_manifest.py": re.compile(
+        r"expected=([0-9]+) listed=\1 missing=0 unexpected=0 bad_hash=0 errors=0"),
+    "check_release.py": re.compile(
+        r"certified_rows=44 certifier_dirs=44 replay=88/88 issues=0"),
+}
+RECORD_ROWS: dict[tuple[str, ...], tuple[str, re.Pattern[str]]] = {
+    tuple(path.split("/")): (origin, re.compile(pattern)) for path, origin, pattern in (
+        ("schema", CONSTANT, _words(RECORD_SCHEMA)),
+        ("generated_at_utc", COMPUTED,
+         r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"),
+        ("project", CONSTANT, _words(PROJECT)),
+        ("version", COMPUTED, _VERSION),
+        ("committed_version", COMPUTED, _VERSION),
+        ("head_commit", COMPUTED, _SHA40),
+        ("target_commit", COMPUTED, _SHA40),
+        ("target_tree", COMPUTED, _SHA40),
+        ("require_tag", COMPUTED, "v" + _VERSION),
+        ("tag_ref", COMPUTED, "refs/tags/v" + _VERSION),
+        ("tag_target", COMPUTED, _SHA40),
+        ("builder_script", CONSTANT, _words(BUILDER_PATH_IN_TREE)),
+        ("builder_script_blob_oid", COMPUTED, _SHA40),
+        ("builder_script_mode", COMPUTED, "100644|100755"),
+        ("builder_script_target_sha256", COMPUTED, _SHA256),
+        ("builder_script_executed_sha256", COMPUTED, _SHA256),
+        ("builder_script_matches_target", COMPUTED, "true"),
+        ("archive_command/[]", COMPUTED,
+         _words("git", "--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-C",
+                REDACTED_REPOSITORY, "archive", "--format=zip", COMPRESSION_LEVEL,
+                f"--output={REDACTED_OUTPUT_ZIP}")
+         + f"|--prefix={PROJECT}-v{_VERSION}/|{_SHA40}"),
+        ("repository", CONSTANT, _words(REDACTED_REPOSITORY)),
+        ("output_zip", CONSTANT, _words(REDACTED_OUTPUT_ZIP)),
+        ("generation_semantics", COMPUTED,
+         f"git archive --format=zip {COMPRESSION_LEVEL} --prefix={PROJECT}-v{_VERSION}/ <target>"),
+        ("environment/timezone", CONSTANT, "UTC"),
+        ("environment/locale", CONSTANT, "C"),
+        ("environment/inherited/[]", CONSTANT, _words(*INHERITED_ENVIRONMENT)),
+        ("environment/dropped/[]", CONSTANT, _words(*DROPPED_ENVIRONMENT)),
+        *((f"environment/fixed/{name}", CONSTANT,
+           "/dev/null" if value == os.devnull else _words(value))
+          for name, value in FIXED_ENVIRONMENT.items()),
+        ("git_version", ENVIRONMENT,
+         r"git version [0-9]+(?:\.[0-9]+)+(?: \(Apple Git-[0-9]+(?:\.[0-9]+)*\))?"),
+        ("python_version", ENVIRONMENT, r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?"),
+        ("platform", ENVIRONMENT,
+         r"macOS-[0-9]+(?:\.[0-9]+)*-(?:arm64-arm|x86_64-i386)-64bit(?:-Mach-O)?"
+         r"|Linux-[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?(?:-(?:generic|azure|aws|gcp|amd64|arm64))?"
+         r"-(?:x86_64|aarch64)-with-glibc[0-9]+(?:\.[0-9]+)*"),
+        ("asset/name", COMPUTED, _ZIP),
+        ("asset/sha256", COMPUTED, _SHA256),
+        ("asset/size", COMPUTED, _N),
+        ("asset/entry_count", COMPUTED, _N),
+        ("asset/file_count", COMPUTED, _N),
+        ("asset/uncompressed_size", COMPUTED, _N),
+        ("asset/archive_comment", COMPUTED, _SHA40),
+        ("sidecar/name", COMPUTED, _ZIP + r"\.sha256"),
+        ("sidecar/sha256", COMPUTED, _SHA256),
+        ("sidecar/size", COMPUTED, _N),
+        ("raw_tree_comparison/tree_paths", COMPUTED, _N),
+        ("raw_tree_comparison/compared_paths", COMPUTED, _N),
+        ("raw_tree_comparison/executable_paths", COMPUTED, _N),
+        *((f"archive_self_verification/ran/{script}/exit_code", COMPUTED, "0")
+          for script in ARCHIVE_CHECKS),
+        *((f"archive_self_verification/ran/{script}/stdout_tail/[]", COMPUTED,
+           SELF_CHECK_LINES[script].pattern) for script in ARCHIVE_CHECKS),
+        ("archive_self_verification/not_present_in_archive/[]", CONSTANT, r"(?!)"),
+        ("expected_asset_sha256", COMPUTED, _SHA256),
+        ("output_inventory/[]", COMPUTED, rf"build-record\.json|{_ZIP}(?:\.sha256)?"),
+        ("determinism_note", CONSTANT, _words(DETERMINISM_NOTE)),
+        ("github_writes", CONSTANT, "0"),
+    )
+}
+# Null before the tag exists; the attestation refuses null everywhere.
+RECORD_OPTIONAL = {("require_tag",), ("tag_ref",), ("tag_target",), ("expected_asset_sha256",)}
+
+
+def record_problems(value, where: tuple[str, ...] = ()) -> list[str]:
+    """Every value of a build record that RECORD_ROWS does not allow."""
+    label = "/".join(where)
+    if isinstance(value, dict) and value:
+        known = {row[len(where)] for row in RECORD_ROWS
+                 if len(row) > len(where) and row[:len(where)] == where}
+        found = [f"{label} has a key without a row: {key!a}" for key in value if key not in known]
+        return found + [problem for key, item in value.items() if key in known
+                        for problem in record_problems(item, (*where, key))]
+    if isinstance(value, list) and (*where, "[]") in RECORD_ROWS:
+        if where[-1] == "stdout_tail" and len(value) != 1:
+            return [f"{label} must be exactly one line, not {len(value)}"]
+        return [problem for item in value for problem in record_problems(item, (*where, "[]"))]
+    if where not in RECORD_ROWS:
+        return [f"{label} has no row"]
+    if value is None:
+        return [] if where in RECORD_OPTIONAL else [f"{label} is null"]
+    text = value if isinstance(value, str) else json.dumps(value)
+    if RECORD_ROWS[where][1].fullmatch(text) is None:
+        return [f"{label} may not be {text!a}"]
+    return []
 
 
 class Refused(Exception):
@@ -591,10 +710,9 @@ def verify_from_archive(archive: Path, prefix: str) -> dict:
                 raise Refused(f"scripts/{script} failed inside the extracted archive "
                               f"(exit {completed.returncode}): {completed.stdout.strip()} "
                               f"{completed.stderr.strip()}")
-            if len(tail) != 1 or not SELF_CHECK_SUMMARY.fullmatch(tail[0]):
+            if len(tail) != 1 or not SELF_CHECK_LINES[script].fullmatch(tail[0]):
                 raise Refused(f"scripts/{script} ended its output with {tail!r}; the build "
-                              "record keeps only a counter summary such as 'issues=0', so a "
-                              "self-check must end with one")
+                              "record keeps only the summary line of a passing check")
         # Kept in the record so its shape stays the one the attestation checks;
         # with every check mandatory it is always empty.
         return {"ran": ran, "not_present_in_archive": []}
@@ -966,12 +1084,7 @@ def build(arguments: argparse.Namespace) -> dict:
             "archive_self_verification": manifest_results,
             "expected_asset_sha256": arguments.expect_asset_sha256,
             "output_inventory": inventory_names,
-            "determinism_note": (
-                "Byte-identical output is asserted for repeated builds of the same commit with "
-                "the same git version on the same platform, with the environment fixed as "
-                "recorded above -- notably TZ=UTC, because git archive writes DOS member "
-                "timestamps in local time and an inherited TZ changed the digest. "
-                "Cross-platform and cross-git-version reproducibility is not claimed."),
+            "determinism_note": DETERMINISM_NOTE,
             "github_writes": 0,
         }
         leaked = find_absolute_paths(record)
@@ -981,6 +1094,9 @@ def build(arguments: argparse.Namespace) -> dict:
         if unusual:
             raise Refused("build record would publish text that is not printable ASCII without "
                           f"a backslash: {unusual[:3]}")
+        problems = record_problems(record)
+        if problems:
+            raise Refused(f"build record would publish a value its table does not allow: {problems[0]}")
         staged_record.write_bytes(canonical_record_bytes(record))
 
         staged = sorted(p.name for p in staging.iterdir())

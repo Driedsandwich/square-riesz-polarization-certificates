@@ -42,6 +42,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import build_publication_attestation as attestation  # noqa: E402
+import build_release_assets as builder  # noqa: E402
 
 GENERATOR = SCRIPTS / "build_publication_attestation.py"
 CHECK_RELEASE = SCRIPTS / "check_release.py"
@@ -274,10 +275,15 @@ def build_record() -> dict:
         "archive_command": list(ARCHIVE_COMMAND),
         "repository": "<REPOSITORY>",
         "output_zip": "<OUTPUT_ZIP>",
-        **copy.deepcopy(attestation.RECORD_CONSTANTS),
+        "generation_semantics": f"git archive --format=zip -9 --prefix={attestation.PREFIX} <target>",
+        "determinism_note": builder.DETERMINISM_NOTE,
+        "environment": {"timezone": "UTC", "locale": "C",
+                        "inherited": list(builder.INHERITED_ENVIRONMENT),
+                        "fixed": dict(builder.FIXED_ENVIRONMENT),
+                        "dropped": list(builder.DROPPED_ENVIRONMENT)},
         "git_version": "git version 2.51.0",
         "python_version": "3.13.14",
-        "platform": "macOS-26.5.2-arm64",
+        "platform": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
         "asset": {"name": attestation.ZIP_NAME, "sha256": ZIP_DIGEST, "size": 700000,
                   "entry_count": 760, "file_count": FILE_COUNT, "uncompressed_size": 1800000,
                   "archive_comment": MERGE},
@@ -411,7 +417,7 @@ class RecordTextIsPinned(GeneratorCase):
     def test_a_tail_that_is_not_the_one_summary_line_is_refused(self) -> None:
         for script, line in (("verify_manifest.py", MANIFEST_LINE),
                              ("check_release.py", RELEASE_LINE)):
-            for tail in ([self.FIND], [], [line, self.FIND], [line, "done"], [line, line],
+            for tail in ([self.FIND], [self.FIND.replace("'", "")], [], [line, self.FIND], [line, "done"], [line, line],
                          [line + " "], [line + " someone_machine=1"], ["someone_machine=1"],
                          [line + " root=workspace"], [line.replace("=", ": ")],
                          [line.replace("=0", "=1")], [line.upper()]):
@@ -422,38 +428,114 @@ class RecordTextIsPinned(GeneratorCase):
         self.refuse_tail("verify_manifest.py", [RELEASE_LINE])
         self.refuse_tail("check_release.py", [MANIFEST_LINE])
 
-    def test_every_other_string_of_the_record_is_pinned(self) -> None:
-        """Replace each string, wherever it is, with text no path scan objects to."""
-        def strings(value, where=()):
-            if isinstance(value, dict):
-                for key, item in value.items():
-                    yield from strings(item, (*where, key))
-            elif isinstance(value, list):
-                for index, item in enumerate(value):
-                    yield from strings(item, (*where, index))
-            elif isinstance(value, str):
-                yield where
-        places = list(strings(build_record()))
-        self.assertGreater(len(places), 60)
-        for where in places:
-            record = copy.deepcopy(build_record())  # the fixture shares module constants
-            slot = record
-            for step in where[:-1]:
-                slot = slot[step]
-            slot[where[-1]] = "built on the desk of someone"
-            with self.subTest(where=where), self.assertRaises(attestation.Refused):
-                attestation.check_build_record(record)
-                attestation.check_cross_field(measured(), record)
-                attestation.check_record_text(record)
+    #: A working directory, a machine name, a user name, and a line smuggled
+    #: after a value that is itself allowed.
+    LOCAL = ("/Users/someone/work", "../desk/build", "someones-macbook.local", "someone")
 
-    def test_every_string_of_the_facts_is_pinned(self) -> None:
+    @staticmethod
+    def places(value, where=()):
+        """Every value and every key of a record, as (path, is_key)."""
+        if isinstance(value, dict):
+            for key, item in value.items():
+                yield (*where, key), True
+                yield from RecordTextIsPinned.places(item, (*where, key))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                yield from RecordTextIsPinned.places(item, (*where, index))
+        else:
+            yield where, False
+
+    def altered(self, where, is_key, change) -> dict:
+        record = copy.deepcopy(build_record())
+        slot = record
+        for step in where[:-1]:
+            slot = slot[step]
+        if is_key:
+            slot[change(where[-1])] = slot.pop(where[-1])
+        else:
+            slot[where[-1]] = change(slot[where[-1]])
+        return record
+
+    def test_no_value_and_no_key_of_the_record_can_carry_local_text(self) -> None:
+        places = list(self.places(build_record()))
+        rows = {tuple("[]" if isinstance(step, int) else step for step in where)
+                for where, is_key in places if not is_key}
+        # an empty list has no value to alter; its row allows none
+        self.assertEqual(set(builder.RECORD_ROWS) - rows,
+                         {("archive_self_verification", "not_present_in_archive", "[]")})
+        changes = [lambda _old, text=text: text for text in self.LOCAL]
+        changes += [lambda old: f"{old}\nsomeone", lambda old: f"{old} someone"]
+        for where, is_key in places:
+            for number, change in enumerate(changes):
+                with self.subTest(where=where, is_key=is_key, change=number):
+                    self.assertTrue(builder.record_problems(self.altered(where, is_key, change)))
+
+    def test_the_generator_refuses_what_the_table_refuses(self) -> None:
+        """Through the command line, one change for every top-level field."""
+        for name in build_record():
+            record = copy.deepcopy(build_record())
+            slot, key = record, name
+            while isinstance(slot[key], (dict, list)):
+                slot, key = slot[key], next(iter(slot[key])) if isinstance(slot[key], dict) else 0
+            slot[key] = "someones-macbook.local"
+            with self.subTest(name=name):
+                completed, output = self.run_generator(record=record, output_name=f"{name}.json")
+                self.assertEqual(completed.returncode, attestation.EXIT_REFUSED, completed.stderr)
+                self.assertFalse(output.exists())
+
+    def test_a_missing_row_refuses_the_value(self) -> None:
+        self.assertEqual(builder.record_problems(build_record()), [])
+        for record in ({**build_record(), "node": "x"}, {**build_record(), "node": {}},
+                       {**build_record(), "node": 1}):
+            self.assertIn("without a row", builder.record_problems(record)[0])
+
+    SHAPED = {
+        "git_version": (
+            ("git version 2.54.0 (Apple Git-157)", "git version 2.53.0", "git version 2.39.5"),
+            ("git version 2.53.0+../desk/workstation", "git version 2.53.0+workstation.invalid",
+             "git version 2.53.0.workstation", "git version 2.54.0 (workstation)")),
+        "python_version": (
+            ("3.13.14", "3.14.0rc2"),
+            ("3.13.18auditbuilder", "3.13.18+", "3.13.18+workstation", "3.13")),
+        "platform": (
+            ("macOS-27.3-arm64-arm-64bit-Mach-O", "macOS-15.7-x86_64-i386-64bit",
+             "Linux-6.8.0-1017-azure-x86_64-with-glibc2.39",
+             "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+             "Linux-6.1.0-28-amd64-x86_64-with-glibc2.36"),
+            ("workstation.invalid", "Linux-6.8.0-workstation-x86_64-with-glibc2.39",
+             "macOS-27.3-workstation-arm-64bit", "macOS-27.3-arm64-arm-64bit-workstation")),
+    }
+
+    def test_tool_values_are_numbers_and_known_words(self) -> None:
+        for name, (accepted, refused) in self.SHAPED.items():
+            for value in accepted + refused:
+                record = build_record(); record[name] = value
+                with self.subTest(name=name, value=value):
+                    completed, output = self.run_generator(
+                        record=record, output=self.scratch / f"{name}-{len(value)}-{hash(value)}")
+                    expected = attestation.EXIT_OK if value in accepted else attestation.EXIT_REFUSED
+                    self.assertEqual(completed.returncode, expected, completed.stderr)
+                    self.assertIs(output.exists(), value in accepted)
+
+    def test_no_text_fact_can_carry_local_text(self) -> None:
+        """Each text fact is altered in six ways; the numeric facts cannot hold text at all."""
+        changes = [lambda _old, text=text: text for text in self.LOCAL]
+        changes += [lambda old: f"{old}\nsomeone", lambda old: f"{old} someone"]
+        changed = 0
         for name, value in measured().items():
-            if not isinstance(value, str):
-                continue
-            facts = {**measured(), name: "built on the desk of someone"}
-            with self.subTest(name=name), self.assertRaises(attestation.Refused):
-                attestation.check_facts(facts)
-                attestation.check_cross_field(facts, build_record())
+            texts = [value] if isinstance(value, str) else [
+                item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+            for number, change in enumerate(changes if texts else ()):
+                new = change(texts[0])
+                facts = {**measured(), name: new if isinstance(value, str) else [new, *value[1:]]}
+                with self.subTest(name=name, change=number), self.assertRaises(attestation.Refused):
+                    attestation.check_facts(facts)
+                    attestation.check_cross_field(facts, build_record())
+                changed += 1
+            if not texts:
+                with self.subTest(name=name), self.assertRaises(attestation.Refused):
+                    attestation.check_facts({**measured(), name: "someone"})
+        self.assertGreater(changed, 100)
 
 
 class PublishedAlphabet(GeneratorCase):
@@ -576,7 +658,6 @@ class EmbeddedBuildRecord(GeneratorCase):
         """The two scripts must agree on what canonical means."""
         if str(SCRIPTS) not in sys.path:
             sys.path.insert(0, str(SCRIPTS))
-        import build_release_assets as builder
         self.assertEqual(builder.canonical_record_bytes(build_record()),
                          canonical(build_record()).encode("utf-8"))
 

@@ -70,6 +70,10 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from build_release_assets import (  # the one copy of what a record may hold
+    HTTP_URL, LOCAL_PATH, PUBLISHED_TEXT, RECORD_ROWS, SELF_CHECK_LINES,  # noqa: F401
+    contains_local_path, record_problems, unpublishable_text)
+
 SCHEMA = "square-riesz-publication-attestation.v3"
 BUILD_RECORD_SCHEMA = "square-riesz-release-asset-build.v4"
 PROJECT = "square-riesz-polarization-certificates"
@@ -132,65 +136,6 @@ SECRET = re.compile(
     r"(?i)(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"\bauthorization\s*:|\bbearer\s+[A-Za-z0-9._\-]{10,}|\bAKIA[0-9A-Z]{16}\b|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----)")
-# The local-path contract, shared word for word with build_release_assets.py
-# (a test keeps the patterns identical and the two scanners in agreement).
-# Two gates, so that the set of spellings to decide about is finite:
-# 1. PUBLISHED_TEXT. Every key and string of the build record and of the measured
-#    facts is printable ASCII without a backslash. Real ones need nothing else,
-#    and this alone refuses paths spelled with a backslash, typographic quotes
-#    around a path and paths with non-ASCII names, whatever precedes them.
-#    "C:/x" and "//server/share" are ordinary text here and are left to 2.
-# 2. LOCAL_PATH, for the 94 characters that are left. http(s) URLs are removed
-#    first (up to a space, a quote, "<", ">", "|" or a backquote) and are never
-#    paths. In what is left, a path is a value that begins with "/", or one of
-#    these at the start of the text or just after a boundary character:
-#    one or more slashes followed by a character that is not a space or a slash;
-#    "~/" or "~name/"; a one-letter drive and ":" with a slash later in the same
-#    word; or any of those glued to an option or a diff sign ("-I/x", "-/x",
-#    "+/x"). The boundary characters are a space and ! " # & ' ( , : ; < = > @
-#    [ ` { |. After any other character ($ % ) * + - . / ? ] ^ _ } ~, a letter
-#    or a digit) a slash continues a word, as in "a/b", "88/88" or "${X}/b".
-#    A slash with a space after it, as in "'/ build/x'" or "-I/ build", counts
-#    after any boundary character except a space, and after an option or a diff
-#    sign; at the end of the text it counts after a space too. Between spaces
-#    with more text after it, it does not, because "88 / 88" reads the same way.
-# Not looked for: a path inside an http(s) URL, and an encoded slash ("%2F").
-# LOCAL_PATH also knows backslash spellings, so that the refusal names a path.
-PUBLISHED_TEXT = re.compile(r"[ -\[\]-~]*")
-HTTP_URL = re.compile(r"(?i)\bhttps?://[^\s\"'<>|`]*")
-_ROOTED = (r"(?:/+[^\s/\\]"
-           r"|~(?:[A-Za-z_][A-Za-z0-9._-]*|[+-])?/"
-           r"|[A-Za-z]:[^\s/\\]*[\\/]"
-           r"|\\+[^\s\\])")
-LOCAL_PATH = re.compile(
-    r"\A/"
-    r"|(?:\A|(?<=[\s!\"#&'(,:;<=>@\[`{|]))"
-    r"(?:" + _ROOTED +
-    r"|[-+]{1,2}(?:[A-Za-z][A-Za-z0-9_-]*)?(?:" + _ROOTED + r"|/+(?:\s|\Z))"
-    r"|/+\Z)"
-    r"|(?<=[!\"#&'(,:;<=>@\[`{|])/+\s")
-
-
-def contains_local_path(text: str) -> bool:
-    """True if a local path begins anywhere in ``text`` outside an http(s) URL."""
-    return LOCAL_PATH.search(HTTP_URL.sub(" ", text)) is not None
-
-
-def unpublishable_text(value, where: str = "$") -> list[str]:
-    """Every key or string, at any depth, that is not PUBLISHED_TEXT."""
-    found: list[str] = []
-    if isinstance(value, dict):
-        for key, item in value.items():
-            found += unpublishable_text(key, f"{where} (key)")
-            found += unpublishable_text(item, f"{where}.{key}")
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            found += unpublishable_text(item, f"{where}[{index}]")
-    elif isinstance(value, str) and PUBLISHED_TEXT.fullmatch(value) is None:
-        found.append(f"{where}={value!a}")
-    return found
-
-
 # The pinned archive command names the null device; that is not a local path.
 NULL_DEVICE_STRINGS = ("/dev/null", "core.attributesFile=/dev/null")
 
@@ -319,48 +264,6 @@ RECORD_NESTED: dict[str, dict[str, str]] = {
     "archive_self_verification": {"ran": "object", "not_present_in_archive": "textlist"},
 }
 RECORD_CHECK_FIELDS = {"exit_code": "nonneg", "stdout_tail": "textlist"}
-
-# Every string of the record is embedded in the published attestation, so none
-# of them may be free text: a path scan can only refuse the spellings it knows.
-# The strings not already compared with a constant in check_build_record or
-# check_cross_field are pinned here. What a self-check prints last:
-SELF_CHECK_LINES = {
-    "verify_manifest.py": re.compile(
-        r"expected=([0-9]+) listed=\1 missing=0 unexpected=0 bad_hash=0 errors=0"),
-    "check_release.py": re.compile(
-        r"certified_rows=44 certifier_dirs=44 replay=88/88 issues=0"),
-}
-# what the builder writes as constants (a test compares them with a real build):
-RECORD_ENVIRONMENT = {
-    "timezone": "UTC",
-    "locale": "C",
-    "inherited": ["PATH", "HOME", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP"],
-    "fixed": {"TZ": "UTC", "LC_ALL": "C", "LANG": "C", "GIT_NO_REPLACE_OBJECTS": "1",
-              "GIT_ATTR_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
-              "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_TERMINAL_PROMPT": "0"},
-    "dropped": ["GIT_REPLACE_REF_BASE", "GIT_ATTR_SOURCE", "GIT_DIR", "GIT_WORK_TREE",
-                "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_SHALLOW_FILE",
-                "GIT_CEILING_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_COUNT",
-                "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*"],
-}
-RECORD_CONSTANTS = {
-    "generation_semantics": f"git archive --format=zip -9 --prefix={PREFIX} <target>",
-    "determinism_note": (
-        "Byte-identical output is asserted for repeated builds of the same commit with "
-        "the same git version on the same platform, with the environment fixed as "
-        "recorded above -- notably TZ=UTC, because git archive writes DOS member "
-        "timestamps in local time and an inherited TZ changed the digest. "
-        "Cross-platform and cross-git-version reproducibility is not claimed."),
-    "environment": RECORD_ENVIRONMENT,
-}
-# and the three values that describe the build machine's tools. None of the
-# shapes has room for a slash.
-RECORD_SHAPES = {
-    "git_version": re.compile(r"git version [0-9][0-9A-Za-z.+-]*(?: \(Apple Git-[0-9.]+\))?"),
-    "python_version": re.compile(r"[0-9]+\.[0-9]+\.[0-9]+[0-9a-z+]*"),
-    "platform": re.compile(r"[0-9A-Za-z._+-]+"),
-}
 
 CANONICALISATION = ('json.dumps(build_record, indent=2, sort_keys=True) + "\\n", encoded UTF-8; '
                     "sha256 of those bytes is build_record_sha256")
@@ -615,21 +518,6 @@ def check_build_record(record: dict) -> None:
                            f"build record archive_self_verification.ran.{script}")
         if ran[script]["exit_code"] != 0:
             raise Refused(f"scripts/{script} exited {ran[script]['exit_code']} inside the archive")
-
-
-def check_record_text(record: dict) -> None:
-    """No string of the record is free text; see SELF_CHECK_LINES."""
-    for script, line in SELF_CHECK_LINES.items():
-        tail = record["archive_self_verification"]["ran"][script]["stdout_tail"]
-        if len(tail) != 1 or not line.fullmatch(tail[0]):
-            raise Refused(f"the build record's stdout_tail for scripts/{script} must be exactly "
-                          f"the one summary line of a passing check, got {tail!r}")
-    for name, expected in RECORD_CONSTANTS.items():
-        if record[name] != expected:
-            raise Refused(f"build record {name} is not what the builder writes: {record[name]!r}")
-    for name, shape in RECORD_SHAPES.items():
-        if not shape.fullmatch(record[name]):
-            raise Refused(f"build record {name} does not have the shape of one: {record[name]!r}")
 
 
 def check_cross_field(facts: dict, record: dict) -> None:
@@ -1101,7 +989,11 @@ def main(argv: list[str] | None = None) -> int:
         check_build_record(record)
         check_cross_field(facts, record)
         check_no_secrets_or_placeholders(facts, record)
-        check_record_text(record)
+        # The record is embedded whole, so its values are held to the same table
+        # the builder writes it by.
+        problems = record_problems(record)
+        if problems:
+            raise Refused(f"the build record holds a value its table does not allow: {problems[0]}")
         document = render(facts, record, record_digest)
         payload = json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
         write_atomically(output_path, payload)

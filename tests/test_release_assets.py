@@ -21,6 +21,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import stat
@@ -30,6 +31,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from support import REPO_ROOT, SCRIPTS  # noqa: E402
 
@@ -77,7 +79,7 @@ if not (root / "scripts" / "verify_manifest.py").is_file():
     print("scripts/verify_manifest.py is missing")
     sys.exit(1)
 scripts = sorted(p.name for p in (root / "scripts").glob("*.py"))
-print(f"version={version} scripts={len(scripts)} issues=0")
+print("certified_rows=44 certifier_dirs=44 replay=88/88 issues=0" if scripts else "no scripts")
 '''
 
 FAILING_CHECK_RELEASE = '''#!/usr/bin/env python3
@@ -1518,21 +1520,63 @@ class ArchiveSelfChecks(unittest.TestCase):
         for script, result in record_of(self.out)["archive_self_verification"]["ran"].items():
             with self.subTest(script=script):
                 self.assertEqual(len(result["stdout_tail"]), 1)
-                self.assertRegex(result["stdout_tail"][0], builder.SELF_CHECK_SUMMARY)
+                self.assertIsNotNone(builder.SELF_CHECK_LINES[script].fullmatch(result["stdout_tail"][0]))
 
-    def test_the_attestation_pins_what_the_builder_writes(self) -> None:
-        """The generator's constants and shapes, against the record of a real build."""
+    def test_the_build_machine_can_put_no_local_text_into_the_record(self) -> None:
+        """A real build, with each value a tool reports replaced in turn."""
+        reported = {name for name, (origin, _) in builder.RECORD_ROWS.items()
+                    if origin == builder.ENVIRONMENT}
+        self.assertEqual(reported, {("git_version",), ("python_version",), ("platform",)})
         commit = build_fixture_repository(self.repo)
-        self.assertEqual(run_builder(self.repo, self.out, target=commit).returncode,
-                         builder.EXIT_OK)
-        record = record_of(self.out)
-        semantics = record["generation_semantics"].replace(f"v{VERSION}/",
-                                                           f"v{attestation.VERSION}/")
-        self.assertEqual({**record, "generation_semantics": semantics},
-                         {**record, **attestation.RECORD_CONSTANTS})
-        for name, shape in attestation.RECORD_SHAPES.items():
-            with self.subTest(name=name):
-                self.assertIsNotNone(shape.fullmatch(record[name]), record[name])
+        real_git = builder.git
+        for name, good in (("platform", platform.platform()),
+                           ("python_version", platform.python_version()),
+                           ("git_version", "git version 2.53.0")):
+            for number, value in enumerate((good, "../desk/build", "someones-macbook.local",
+                                            "someone", f"{good}\nsomeone", f"{good}+someone")):
+                def git_reporting(*arguments, **keywords):
+                    if name == "git_version" and arguments == ("version",):
+                        return value
+                    return real_git(*arguments, **keywords)
+                out = self.out.with_name(f"out-{name}-{number}")
+                patches = [mock.patch.object(builder, "git", git_reporting)]
+                if name != "git_version":
+                    patches.append(mock.patch.object(builder.platform, name, lambda: value))
+                stderr = io.StringIO()
+                with self.subTest(name=name, value=value), contextlib.redirect_stderr(stderr), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    with contextlib.ExitStack() as stack:
+                        for patch in patches:
+                            stack.enter_context(patch)
+                        code = builder.main(["--repository", str(self.repo), "--version", VERSION,
+                                             "--target", commit, "--output-dir", str(out)])
+                    self.assertEqual(code, builder.EXIT_OK if number == 0 else builder.EXIT_REFUSED,
+                                     stderr.getvalue())
+                    self.assertIs(out.exists(), number == 0)
+
+    def test_a_locally_labelled_git_is_refused_before_anything_is_written(self) -> None:
+        commit = build_fixture_repository(self.repo)
+        tools = Path(tempfile.mkdtemp(prefix="labelled-git-"))
+        self.addCleanup(shutil.rmtree, tools, ignore_errors=True)
+        wrapper = tools / "git"
+        for label, expected in (("", builder.EXIT_OK),
+                                ("+../desk/workstation", builder.EXIT_REFUSED)):
+            wrapper.write_text('#!/bin/sh\ncase " $* " in\n'
+                               f'*" version "*) echo "git version 2.53.0{label}" ;;\n'
+                               f'*) exec "{shutil.which("git")}" "$@" ;;\nesac\n',
+                               encoding="utf-8")
+            wrapper.chmod(0o755)
+            out = self.out.with_name(f"out-{expected}")
+            with self.subTest(label=label):
+                completed = run_builder(self.repo, out, target=commit, environment={
+                    **os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"})
+                self.assertEqual(completed.returncode, expected, completed.stderr)
+                self.assertIs(out.exists(), expected == builder.EXIT_OK)
+
+    def test_both_scripts_read_one_table(self) -> None:
+        for name in ("RECORD_ROWS", "record_problems", "LOCAL_PATH", "PUBLISHED_TEXT", "HTTP_URL",
+                     "contains_local_path", "unpublishable_text"):
+            self.assertIs(getattr(attestation, name), getattr(builder, name), name)
 
     def test_the_attestation_pins_what_the_self_checks_print(self) -> None:
         for script, line in attestation.SELF_CHECK_LINES.items():

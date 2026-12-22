@@ -86,9 +86,10 @@ correction above, because they are defects of different kinds.
   and the measured facts are printable ASCII without a backslash, and within
   that a local path is refused where it starts a word, with the exceptions the
   contract names (a path inside an http(s) URL, an encoded slash, and a `/`
-  standing between spaces with more text after it). The attestation generator
-  does not rely on that scan alone: every string of the record it embeds must
-  equal a constant or have a fixed shape.
+  standing between spaces with more text after it). Neither script relies on
+  that scan alone: one table, `RECORD_ROWS`, gives every value of the build
+  record a constant or a fixed pattern, and a value or a key without a row is
+  refused both when the record is written and when it is embedded.
   The frozen certifiers are unchanged; three findings that would require
   changing them are recorded as proposals in
   `docs/certifier-change-proposals.md`.
