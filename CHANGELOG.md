@@ -4,7 +4,7 @@
 
 ## 1.0.2 — 2026-12-22
 
-What a user of the results or the scripts has to know. No configuration, certifier, lower bound, witness point or stored replay changed. The development history is in pull requests #10, #11 and #14.
+What a user of the results or the scripts has to know. No configuration, certifier, lower bound, witness point or stored replay changed. The development history is in pull requests #10, #11 and #14 and in the one that publishes this version.
 
 ### Results
 
@@ -17,7 +17,6 @@ What a user of the results or the scripts has to know. No configuration, certifi
 - `verify_all.py --output-dir` needs a directory that is empty or does not exist yet.
 - `verify_one.py` and `verify_all.py` count a run as certified on its complete proof output, not on a `CERTIFIED` line alone.
 - `validate_replay_output.py --expect-all` fails unless every verifier in the replay is certified.
-- The counter `certifier_assertions_verified` is now called `certifier_module_assertions_evaluated`.
 
 ### Editing the repository
 

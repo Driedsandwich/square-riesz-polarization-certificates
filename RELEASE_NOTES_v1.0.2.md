@@ -87,8 +87,9 @@ correction above, because they are defects of different kinds.
   changing them are recorded as proposals in
   `docs/certifier-change-proposals.md`.
 
-`CHANGELOG.md` lists what a user has to do differently. The release tools were
-run with Python 3.13, on macOS with Git 2.54 and on Ubuntu with Git 2.53.
+`CHANGELOG.md` lists what a user has to do differently. The test suite,
+which includes the release tools, was run with Python 3.13 on macOS with Git 2.54
+and on Ubuntu 26.04 with Git 2.56.
 
 ## Mathematical and claim boundary
 
